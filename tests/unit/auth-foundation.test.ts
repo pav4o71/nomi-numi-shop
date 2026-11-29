@@ -39,9 +39,9 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 describe("Phase 2A Better Auth foundation", () => {
-  it("pins Better Auth and Drizzle adapter to 1.7.3", () => {
-    expect(packageManifest.dependencies["better-auth"]).toBe("1.7.3");
-    expect(packageManifest.dependencies["@better-auth/drizzle-adapter"]).toBe("1.7.3");
+  it("pins Better Auth and Drizzle adapter to 1.7.7", () => {
+    expect(packageManifest.dependencies["better-auth"]).toBe("1.7.7");
+    expect(packageManifest.dependencies["@better-auth/drizzle-adapter"]).toBe("1.7.7");
     expect(packageManifest.dependencies).not.toHaveProperty("@better-auth/cli");
     expect(packageManifest.devDependencies).not.toHaveProperty("@better-auth/cli");
     expect(packageManifest.dependencies).not.toHaveProperty("next-auth");
@@ -51,8 +51,8 @@ describe("Phase 2A Better Auth foundation", () => {
     expect(packageManifest.dependencies).not.toHaveProperty("bcrypt");
     expect(packageManifest.dependencies).not.toHaveProperty("pg");
     expect(packageManifest.dependencies).not.toHaveProperty("prisma");
-    expect(authFoundationConstants.packageVersion).toBe("1.7.3");
-    expect(authFoundationConstants.adapterPackageVersion).toBe("1.7.3");
+    expect(authFoundationConstants.packageVersion).toBe("1.7.7");
+    expect(authFoundationConstants.adapterPackageVersion).toBe("1.7.7");
   });
 
   it("exports Better Auth core schema tables with Phase 2B role only", () => {
