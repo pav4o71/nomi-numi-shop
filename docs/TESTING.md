@@ -62,6 +62,15 @@ Run the available test commands:
 
   Unit tests set a fixed fake secret with `vi.stubEnv`.
 
+- `client-api.test.ts`, `client-api-cart-hooks.test.tsx` (jsdom) and
+  `client-api-static.test.ts` cover the browser fetch layer in `src/lib/api`:
+  - request method, URL, headers and body, with every path id encoded;
+  - normalisation of every server error body (route-local `{error}` and
+    `{error, details}`, D-07 `{code, message, issues}`, auth `{code}`,
+    empty or HTML), including a generic 409 and 429 `Retry-After`;
+  - a `successPath` open-redirect guard;
+  - `useCartApi` cache updates;
+  - no runtime imports from server modules.
 - `rate-limit-static.test.ts` fails if `src` outside `src/lib/rate-limit/`
   imports anything but the `@/lib/rate-limit` index, which keeps the
   test-only clock and randomness hooks internal
