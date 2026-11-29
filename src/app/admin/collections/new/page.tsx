@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { CollectionForm } from "@/components/admin/collection-form";
 
@@ -8,9 +10,10 @@ export const metadata: Metadata = {
 
 /**
  * Phase 4B admin collection creation page.
- * Authorization is enforced by the admin layout.
+ *
  */
-export default function AdminNewCollectionPage() {
+export default async function AdminNewCollectionPage() {
+  await requireAdminPage(await headers(), "/admin/collections/new");
   return (
     <div data-testid="admin-collection-new">
       <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">

@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { requireAdminPage } from "@/auth/guards";
 import { AUTH_UI_ROUTES, PROTECTED_SURFACE_ROUTES } from "@/auth/routes";
-import { cn } from "@/lib/utils";
+import { AdminMobileNav, AdminNav } from "@/components/admin/admin-nav";
 
 export const metadata: Metadata = {
   title: {
@@ -13,27 +13,24 @@ export const metadata: Metadata = {
   },
 };
 
-const ADMIN_NAV_ITEMS = [
-  { href: "/admin", label: "Dashboard" },
-  { href: "/admin/categories", label: "Categories" },
-  { href: "/admin/collections", label: "Collections" },
-  { href: "/admin/products", label: "Products" },
-] as const;
-
 /**
  * Phase 4A admin layout shell.
  *
- * All `/admin/*` pages inherit this layout. Authorization is enforced
- * at the layout level — child pages do not need to call requireAdminPage.
+ * All `/admin/*` pages inherit this layout. The guard here is defence in
+ * depth only: every admin page (and nested layout) also calls
+ * `requireAdminPage` itself (CRM D-05), because layouts can be skipped by
+ * partial rendering.
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const headerList = await headers();
   await requireAdminPage(headerList, PROTECTED_SURFACE_ROUTES.admin);
 
   return (
-    <div className="flex min-h-screen" data-testid="admin-layout">
-      {/* Sidebar */}
-      <aside className="hidden w-56 shrink-0 border-r border-border/60 bg-muted/30 px-4 py-6 sm:block">
+    <div className="flex min-h-screen flex-col sm:flex-row" data-testid="admin-layout">
+      <AdminMobileNav logoutHref={AUTH_UI_ROUTES.logout} />
+
+      {/* Desktop sidebar */}
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-border/60 bg-muted/30 px-4 py-6 sm:flex">
         <Link
           href="/admin"
           className="font-display text-lg font-semibold tracking-tight text-primary"
@@ -42,20 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span className="ml-1 text-xs font-normal text-muted-foreground">Admin</span>
         </Link>
 
-        <nav className="mt-8 space-y-1" data-testid="admin-nav">
-          {ADMIN_NAV_ITEMS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "block rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors",
-                "hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <AdminNav className="mt-8" data-testid="admin-nav" />
 
         <div className="mt-auto flex flex-col gap-1 pt-8 text-sm">
           <Link

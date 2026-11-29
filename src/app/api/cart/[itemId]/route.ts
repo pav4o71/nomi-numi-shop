@@ -12,6 +12,7 @@ import { isCartError } from "@/cart/errors";
 import { isCatalogError } from "@/catalog/errors";
 import { toPublicCart } from "@/cart/public";
 import { authorizationErrorResponse } from "@/auth/http";
+import { apiErrorResponse, assertJsonContentType, assertSameOrigin } from "@/lib/http";
 
 const CART_SESSION_COOKIE = "nomi_cart_session";
 const DEFAULT_CURRENCY = "USD";
@@ -42,6 +43,8 @@ const updateItemSchema = z.object({
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ itemId: string }> }) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     const { itemId } = await params;
     const identity = await getCartIdentity();
 
@@ -92,6 +95,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ it
   } catch (error) {
     const authResponse = authorizationErrorResponse(error);
     if (authResponse) return authResponse;
+    const apiResponse = apiErrorResponse(error);
+    if (apiResponse) return apiResponse;
     if (isCartError(error) || isCatalogError(error)) {
       const status = error.code === "INVALID_INPUT" ? 400 : error.code === "NOT_FOUND" ? 404 : 409;
       return NextResponse.json({ error: error.message }, { status });
@@ -106,6 +111,7 @@ export async function DELETE(
   { params }: { params: Promise<{ itemId: string }> },
 ) {
   try {
+    assertSameOrigin(request);
     const { itemId } = await params;
     const identity = await getCartIdentity();
 
@@ -141,6 +147,8 @@ export async function DELETE(
   } catch (error) {
     const authResponse = authorizationErrorResponse(error);
     if (authResponse) return authResponse;
+    const apiResponse = apiErrorResponse(error);
+    if (apiResponse) return apiResponse;
     if (isCartError(error) || isCatalogError(error)) {
       const status = error.code === "INVALID_INPUT" ? 400 : error.code === "NOT_FOUND" ? 404 : 409;
       return NextResponse.json({ error: error.message }, { status });

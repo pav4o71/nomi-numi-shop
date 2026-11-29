@@ -64,6 +64,8 @@ Run the available test commands:
 - `catalog-fixtures-local.test.ts` — TEST DB fixture preflight/install
 - `catalog-factories-local.test.ts` — TEST DB factory persistence
 - `catalog-public-local.test.ts` — TEST DB public reads
+- `catalog-search-local.test.ts` — TEST DB escaped `ILIKE` admin search
+  (`%`, `_`, `\` match literally)
 - `cart-service-local.test.ts` — TEST DB cart ownership, concurrency,
   sellability, and mutation isolation
 - `checkout-service-local.test.ts` — TEST DB order snapshots,

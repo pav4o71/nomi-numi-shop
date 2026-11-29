@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 import { Button } from "@/components/ui/button";
 
 import { CatalogService } from "@/catalog/service";
@@ -11,6 +13,7 @@ export default async function AdminEditProductVariantsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await requireAdminPage(await headers(), `/admin/products/${id}/variants`);
   const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
 
   const variants = await service.listVariantDetailsForProduct(id);

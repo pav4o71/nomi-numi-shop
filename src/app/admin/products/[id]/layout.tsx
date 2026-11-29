@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { isCatalogError } from "@/catalog/errors";
 import { CatalogService } from "@/catalog/service";
@@ -19,6 +21,7 @@ export default async function AdminProductLayout({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await requireAdminPage(await headers(), `/admin/products/${id}`);
   const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
 
   let product;

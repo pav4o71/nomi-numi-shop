@@ -253,8 +253,12 @@ Best-seller calculations must use valid commerce data.
 Cancelled or otherwise invalid orders must not incorrectly inflate
 ranking.
 
-The exact qualifying order/payment states will be defined when the
-analytics/merchandising implementation is designed.
+A qualifying (valid) order has `payment_status = 'paid'` and
+`order_status <> 'cancelled'`. Refunded, failed and pending payments do not
+qualify. The single implementation is `src/checkout/valid-order.ts`
+(`isValidOrder`, `validOrderCondition`; `docs/CRM.md` D-11). Best sellers,
+review eligibility, CRM metrics and reports use it instead of their own
+status checks.
 
 Admin may later pin selected products independently from automatic
 ranking.

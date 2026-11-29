@@ -272,7 +272,8 @@ Entries marked _provisional_ await the owner decision named in them.
   transaction never calls `getRuntimeDb()`. _Reason:_ `src/db/runtime.ts` uses `max: 1`; a
   nested acquisition deadlocks the pool (security audit).
 - **D-07 — Errors.** Body `{code, message, issues}`; codes `INVALID_INPUT` 400,
-  `NOT_FOUND` 404, `CONFLICT` / `INVALID_TRANSITION` / `IDEMPOTENCY_CONFLICT` /
+  `FORBIDDEN` 403 (cross-origin rejection, D-14; wrong-role responses keep the
+  authorization body `{code}`), `NOT_FOUND` 404, `CONFLICT` / `INVALID_TRANSITION` / `IDEMPOTENCY_CONFLICT` /
   `PRECONDITION_FAILED` 409, `GONE` 410, `EXPORT_TOO_LARGE` 422,
   `RATE_LIMITED` 429 with `Retry-After`; anything else is a generic 500.
   Services validate with Zod. APIs reject unknown query parameters (400);
@@ -555,7 +556,12 @@ Agents: `nomi-commerce-backend` → `nomi-frontend` → `nomi-qa` →
 - Page guards: every existing admin page calls `requireAdminPage` (D-05);
   `AUTH.md` protected-surface notes updated.
 - shadcn primitives still missing after S1-1 (table, select, textarea, label,
-  dialog) with exact-pinned dependencies.
+  dialog). Select and label are styled native elements and dialog reuses
+  `@radix-ui/react-dialog`, so F1 adds no dependency.
+- D-14 retrofit: every existing state-changing route under `src/app/api/`
+  (admin, cart, checkout, account; not webhooks or the Better Auth handler)
+  calls `assertSameOrigin` first, and body-reading routes call
+  `assertJsonContentType`.
 - Tests: list-query parser and `escapeLike`, valid-order predicate, a static
   test that every `src/app/admin/**/page.tsx` calls `requireAdminPage`,
   customer denied on admin pages and APIs.

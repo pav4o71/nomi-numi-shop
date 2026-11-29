@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { isCatalogError } from "@/catalog/errors";
 import { CatalogService } from "@/catalog/service";
@@ -13,6 +15,7 @@ export default async function AdminVariantInventoryPage({
   params: Promise<{ id: string; variantId: string }>;
 }) {
   const { id, variantId } = await params;
+  await requireAdminPage(await headers(), `/admin/products/${id}/variants/${variantId}/inventory`);
   const repo = new DrizzleCatalogRepository(getRuntimeDb());
   const service = new CatalogService(repo);
 

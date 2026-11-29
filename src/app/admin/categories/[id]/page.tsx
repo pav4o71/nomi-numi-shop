@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { isCatalogError } from "@/catalog/errors";
 import { CatalogService } from "@/catalog/service";
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
  * Phase 4A admin category edit page.
  *
  * Loads the category by ID and pre-populates the form.
- * Authorization is enforced by the admin layout.
+ *
  */
 export default async function AdminEditCategoryPage({
   params,
@@ -23,6 +25,7 @@ export default async function AdminEditCategoryPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await requireAdminPage(await headers(), `/admin/categories/${id}`);
   const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
 
   let category;

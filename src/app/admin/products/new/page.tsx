@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { ProductForm } from "@/components/admin/product-form";
 
@@ -8,9 +10,10 @@ export const metadata: Metadata = {
 
 /**
  * Phase 4C admin product creation page.
- * Authorization is enforced by the admin layout.
+ *
  */
-export default function AdminNewProductPage() {
+export default async function AdminNewProductPage() {
+  await requireAdminPage(await headers(), "/admin/products/new");
   return (
     <div data-testid="admin-product-new">
       <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">

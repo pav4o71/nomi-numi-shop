@@ -16,6 +16,7 @@ import { isCatalogError } from "@/catalog/errors";
 import { orderAccessCookieName, toPublicOrder } from "@/checkout/public";
 import { MockPaymentProvider } from "@/checkout/mock-payment";
 import { authorizationErrorResponse } from "@/auth/http";
+import { apiErrorResponse, assertJsonContentType, assertSameOrigin } from "@/lib/http";
 
 const CART_SESSION_COOKIE = "nomi_cart_session";
 const DEFAULT_CURRENCY = "USD";
@@ -52,6 +53,8 @@ const checkoutSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     const identity = await getCartIdentity();
 
     if (!identity.customerId && !identity.sessionId) {
@@ -115,6 +118,8 @@ export async function POST(request: Request) {
   } catch (error) {
     const authResponse = authorizationErrorResponse(error);
     if (authResponse) return authResponse;
+    const apiResponse = apiErrorResponse(error);
+    if (apiResponse) return apiResponse;
     if (isCheckoutError(error) || isCartError(error) || isCatalogError(error)) {
       const status = error.code === "INVALID_INPUT" ? 400 : error.code === "NOT_FOUND" ? 404 : 409;
       return NextResponse.json({ error: error.message }, { status });

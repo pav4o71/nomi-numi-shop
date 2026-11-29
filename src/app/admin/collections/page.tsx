@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
@@ -14,9 +16,10 @@ export const metadata: Metadata = {
  * Phase 4B admin collection list page.
  *
  * Displays all collections (published, unpublished, and archived) with
- * links to create and edit. Authorization is enforced by the admin layout.
+ * links to create and edit.
  */
 export default async function AdminCollectionsPage() {
+  await requireAdminPage(await headers(), "/admin/collections");
   const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
   const collections = await service.listAllCollections();
 

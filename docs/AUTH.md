@@ -181,7 +181,12 @@ Production secure-cookie / HTTPS session hardening remains deferred.
 Minimal surfaces:
 
 - `/account` — customer page (`requireCustomerPage`)
-- `/admin` — admin page (`requireAdminPage`); no management UI
+- `/admin/**` — admin area. Every page and every data-loading nested layout
+  calls `requireAdminPage` itself before any data access; the `/admin`
+  layout guard is defence in depth, not the only guard, because layouts can
+  be skipped by partial rendering (`docs/CRM.md` D-05). Enforced by
+  `tests/unit/admin-guards-static.test.ts` and
+  `tests/unit/admin-access.test.ts`.
 - `/api/account` — customer API (`requireCustomer`)
 - `/api/admin` — admin API (`requireAdmin`)
 - `/forbidden` — shared denial landing

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 import { isCatalogError } from "@/catalog/errors";
 import { CatalogService } from "@/catalog/service";
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
  * Phase 4B admin collection edit page.
  *
  * Loads the collection by ID and pre-populates the form.
- * Authorization is enforced by the admin layout.
+ *
  */
 export default async function AdminEditCollectionPage({
   params,
@@ -23,6 +25,7 @@ export default async function AdminEditCollectionPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await requireAdminPage(await headers(), `/admin/collections/${id}`);
   const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
 
   let collection;

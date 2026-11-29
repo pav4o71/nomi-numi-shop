@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -7,11 +9,12 @@ export const metadata: Metadata = {
 /**
  * Phase 4A admin dashboard placeholder.
  *
- * Authorization is enforced by the admin layout; no per-page guard needed.
+ * Guards itself via requireAdminPage (CRM D-05).
  * The `data-testid="admin-surface"` attribute is preserved for existing
  * Phase 2C5 E2E tests.
  */
-export default function AdminDashboardPage() {
+export default async function AdminDashboardPage() {
+  await requireAdminPage(await headers(), "/admin");
   return (
     <div data-testid="admin-surface">
       <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">

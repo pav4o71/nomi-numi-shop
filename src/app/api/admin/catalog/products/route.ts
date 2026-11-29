@@ -6,6 +6,7 @@ import { adminCatalogErrorResponse, parseJsonBody } from "@/catalog/admin";
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import { getRuntimeDb } from "@/db/runtime";
+import { assertJsonContentType, assertSameOrigin } from "@/lib/http";
 import type { ProductStatus } from "@/catalog/validators";
 
 export async function GET() {
@@ -23,6 +24,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     await requireAdmin(await headers());
 
     const body = (await parseJsonBody(request)) as {
