@@ -2,10 +2,19 @@
 
 ## 1. Tooling
 
-Vitest runs fast foundation and unit tests in a Node environment. Tests
-live under:
+Vitest runs fast foundation and unit tests. The default environment is
+`node`. Tests live under:
 
 - `tests/unit/`
+
+Component tests are `tests/unit/**/*.test.tsx`:
+
+- They opt into jsdom per file with a first-line
+  `// @vitest-environment jsdom` comment.
+- Vitest globals are off, so they call `cleanup()` explicitly in `afterEach`.
+- Browser-only APIs a library needs (for example `matchMedia` for Sonner) are
+  stubbed inside the test file. There is no global setup file.
+- They use `@testing-library/react` and `@testing-library/user-event`.
 
 Playwright runs browser-level smoke tests against the application. E2E
 tests live under:
@@ -37,6 +46,8 @@ Run the available test commands:
 - No hardcoded workstation paths
 - No local Docker/PostgreSQL dependencies
 - Safe for CI without owned infrastructure
+- `ui-primitives.test.tsx` (jsdom component tests) is portable: included in
+  `pnpm test:ci`, DB-free
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets
