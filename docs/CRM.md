@@ -637,6 +637,20 @@ Agents: `nomi-db-engineer` → `nomi-commerce-backend` → `nomi-qa` →
 - Tests: N parallel hits counted exactly, window rollover, skip-IP behaviour,
   bounded cleanup, keys contain no raw values, missing/short/placeholder
   secret fails closed.
+- **As built (F3):**
+  - Migration `0009` adds `rate_limit_buckets_key_hash_format_chk`
+    (`^[0-9a-f]{64}$`), so the database rejects a raw value. Changing the
+    HMAC algorithm needs a migration.
+  - The PK is named `rate_limit_buckets_pkey`.
+  - Keys are `hmacHex("rate_limit_<scope>", value)`. Email keys are trimmed
+    and lowercased.
+  - `enforceRateLimits` accepts `RateLimitDb` (`AppDb & { rollback?: never }`).
+    `PgTransaction` extends `PgDatabase`, so a plain `AppDb` parameter would
+    not stop a caller passing `tx`.
+  - `coupon_ip` uses the coupon budget (10 / 10 min).
+  - The policy table is in `SECURITY.md` §11.1.
+  - Use one window per scope. Overrides with different windows for the same
+    scope and key share a bucket whenever their window starts coincide.
 
 ### 8.4 F4 — Order recipient and shipping snapshot (`feature/order-recipient-snapshot`)
 

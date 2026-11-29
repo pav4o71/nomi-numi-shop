@@ -227,7 +227,62 @@ Sensitive flows requiring protection include:
 - coupon attempts
 - provider/webhook endpoints where relevant
 
-Exact implementation is selected later.
+### 11.1 Implementation (F3, `docs/CRM.md` D-13 and §8.3)
+
+Rate limiting uses a Postgres fixed-window counter. Redis is a
+`PROJECT_PLAN.md` §17 non-goal.
+
+- **Storage.** Counters live in `rate_limit_buckets`, keyed by
+  `(scope, key_hash, window_start)`. Each request runs one atomic
+  `INSERT … ON CONFLICT DO UPDATE SET hits = hits + 1 RETURNING hits`, so
+  parallel requests are counted exactly. Every attempt is counted, including
+  rejected ones.
+- **Keys.** A key is `HMAC-SHA256(NOMI_HASH_SECRET, "rate_limit_<scope>:<value>")`
+  in lowercase hex (`src/lib/hmac.ts`). Raw IPs, emails, session ids and
+  customer ids are never stored. A database `CHECK` accepts only a 64-character
+  hex digest.
+- **Secret.** `NOMI_HASH_SECRET` is server-only and at least 32 characters. It
+  is read at call time, never at build time. If it is missing, too short, or a
+  placeholder, the helper throws and the request is refused: the limiter fails
+  closed and never falls back to a default or skips a bucket. Rotating the
+  secret resets every bucket and, from CRM-C on, breaks consent lookups.
+- **Unknown client IP.** Until `docs/CRM.md` O-9 decides the trusted-proxy
+  client-IP source, IP buckets are skipped. Session, email, customer and
+  global buckets still apply. A null key for a non-IP scope is a programming
+  error and throws.
+- **Transactions.** The limiter runs on the runtime database handle **before
+  and outside** the business transaction, so a rejected or rolled-back
+  operation still counts. It accepts `AppDb` only. Passing a transaction fails
+  to compile (D-06).
+- **Response.** Over the limit, the request gets `RATE_LIMITED` (HTTP 429)
+  with `Retry-After` set to the seconds left in the window. The message is
+  generic and never echoes the key or the limit.
+- **Cleanup.** About 1% of calls delete up to 500 expired rows, using
+  `rate_limit_buckets_expires_idx`. A cleanup failure is logged with a fixed
+  message and never changes the limiter's result.
+
+Default policies (`src/lib/rate-limit`, configurable per call):
+
+| Scope                                                         | Limit | Window | Key      |
+| ------------------------------------------------------------- | ----- | ------ | -------- |
+| `newsletter_ip`, `contact_ip`, `confirm_ip`, `attribution_ip` | 5     | 10 min | IP       |
+| `newsletter_email`, `contact_email`                           | 3     | 1 h    | email    |
+| `coupon_session`                                              | 10    | 10 min | session  |
+| `coupon_ip`                                                   | 10    | 10 min | IP       |
+| `review_customer`                                             | 5     | 1 h    | customer |
+| `public_global`                                               | 300   | 1 h    | endpoint |
+
+`coupon_ip` deliberately uses the coupon-attempt budget instead of the
+capture-form IP default, so a shopper is never IP-limited below their own
+session budget.
+
+**Coverage.** F3 builds only the foundation; no route consumes it yet.
+Consumers adopt it in their own steps: coupons (S1-7), review creation (S1-9),
+and newsletter, contact and confirmation capture (CRM-C). Login,
+registration, password reset, checkout, uploads and webhooks are **not**
+covered by this limiter yet. Better Auth's own limiter is not configured.
+Covering those flows is still required before production, and the step that
+adopts each one decides how.
 
 ## 12. Auditability
 

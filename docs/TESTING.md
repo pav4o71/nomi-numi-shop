@@ -50,6 +50,11 @@ Run the available test commands:
   `pnpm test:ci`, DB-free
 - `test-support-cleanup.test.ts` derives every table from `@/db/schema` and
   fails if `TEST_DB_TABLE_ORDER` misses a table or violates a foreign key
+- `hmac.test.ts` and `rate-limit-foundation.test.ts` cover `NOMI_HASH_SECRET`
+  validation (missing, short, placeholder, including the tracked
+  `.env.example` value), namespace separation, the policy table, and the
+  limiter's null-key and transaction-type rules without a database. Unit
+  tests set a fixed fake secret with `vi.stubEnv`.
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets
@@ -87,6 +92,11 @@ Run the available test commands:
 - `test-support-factories-local.test.ts` — TEST DB commerce factories, the
   shared reset helper and its target guard, and the D-11 valid-order
   predicate against real Postgres
+- `rate-limit-local.test.ts` — TEST DB rate-limit buckets: exact counts
+  under parallel hits, limit boundary and `Retry-After`, window rollover,
+  skipped IP buckets, bounded cleanup, HMAC-only keys, the table's `CHECK`
+  constraints, fail-closed secret handling, and attempts that survive a
+  business rollback (`docs/SECURITY.md` §11.1)
 
 ### Test support (TEST DB)
 

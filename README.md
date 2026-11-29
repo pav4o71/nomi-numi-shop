@@ -224,6 +224,11 @@ Application roles are `customer` (default) and `admin`. See `docs/AUTH.md`.
 Local auth environment template (placeholders only): `.env.example`
 Runtime secrets belong in ignored `.env.local` only.
 
+`NOMI_HASH_SECRET` (keyed hashing for rate-limit keys and later consent
+lookups) must be set in `.env.local`. Generate it with
+`openssl rand -base64 48`. Keep it stable: rotating it resets rate-limit
+buckets and, later, breaks consent lookups. Never commit it.
+
 TEST rebuild (destructive, TEST only; DEV is never reset by this command):
 
     pnpm db:test:rebuild -- --confirm RESET-NOMI-TEST-DATABASE

@@ -85,6 +85,8 @@ describe("TEST target guard (pure)", () => {
     expect(() =>
       assertTestDatabaseTarget({ ...TEST_DB_TARGET, path: "", socket: null }),
     ).not.toThrow();
+    expect(() => assertTestDatabaseTarget({ ...TEST_DB_TARGET, path: undefined })).not.toThrow();
+    expect(() => assertTestDatabaseTarget({ ...TEST_DB_TARGET, path: 0 })).not.toThrow();
   });
 
   it("accepts options of a real (lazy, never connected) postgres.js TCP client", async () => {
@@ -126,6 +128,9 @@ describe("TEST target guard (pure)", () => {
     ["remote host", { ...TEST_DB_TARGET, host: "db.example.com" }],
     ["missing port", { host: TEST_DB_TARGET.host, database: TEST_DB_TARGET.database }],
     ["unix socket path", { ...TEST_DB_TARGET, path: "/var/run/postgresql" }],
+    ["truthy boolean path", { ...TEST_DB_TARGET, path: true }],
+    ["truthy numeric path", { ...TEST_DB_TARGET, path: 1 }],
+    ["object path", { ...TEST_DB_TARGET, path: {} }],
     ["custom socket", { ...TEST_DB_TARGET, socket: () => undefined }],
     ["multi-host", { ...TEST_DB_TARGET, host: ["127.0.0.1", "10.0.0.1"] }],
   ])("refuses %s", (_label, target) => {

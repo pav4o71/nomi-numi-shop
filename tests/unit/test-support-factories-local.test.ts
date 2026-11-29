@@ -21,6 +21,7 @@ import {
   guestOrderAccessCapabilities,
   inventoryReservations,
   orders,
+  rateLimitBuckets,
   wishlists,
 } from "@/db/schema";
 import { createId } from "@/lib/ids";
@@ -294,6 +295,11 @@ describe("CRM F2 test-support foundation against TEST database", () => {
       expect((await createTestCart(db)).cart.currency).toBe("USD");
     });
 
+    it("honours the cart currency override (PHP)", async () => {
+      const { cart } = await createTestCart(db, { currency: "PHP" });
+      expect(cart.currency).toBe("PHP");
+    });
+
     it("gives every order a unique idempotency scope/key and a fingerprint", async () => {
       const customer = await createTestCustomer(db);
       const created = await Promise.all([
@@ -448,6 +454,13 @@ describe("CRM F2 test-support foundation against TEST database", () => {
       await db
         .insert(guestOrderAccessCapabilities)
         .values({ tokenDigest: `digest-${randomUUID()}`, orderId: order.id });
+      await db.insert(rateLimitBuckets).values({
+        scope: "contact_email",
+        keyHash: "a".repeat(64),
+        windowStart: new Date("2030-01-01T00:00:00.000Z"),
+        hits: 1,
+        expiresAt: new Date("2030-01-01T01:00:00.000Z"),
+      });
       await db.insert(wishlists).values({
         id: createId("wish"),
         customerId: customer.id,

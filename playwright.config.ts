@@ -48,6 +48,7 @@ export default defineConfig({
             BETTER_AUTH_URL: e2eAuthOrigin,
             MOCK_PAYMENT_WEBHOOK_SECRET: "ci-mock-payment-secret-0123456789abcdef",
             MOCK_PAYMENT_OUTCOME: "success",
+            NOMI_HASH_SECRET: "ci-stub-hash-secret-not-for-production-0123456789abcdef",
           }
         : {
             BETTER_AUTH_URL: e2eAuthOrigin,
@@ -56,6 +57,8 @@ export default defineConfig({
               process.env.MOCK_PAYMENT_WEBHOOK_SECRET ??
               "local-e2e-mock-payment-secret-0123456789abcdef",
             MOCK_PAYMENT_OUTCOME: "success",
+            NOMI_HASH_SECRET:
+              process.env.NOMI_HASH_SECRET ?? "local-e2e-hash-secret-0123456789abcdef0123",
           }),
     },
   },

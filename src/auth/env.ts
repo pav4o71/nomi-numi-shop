@@ -8,6 +8,7 @@ import {
   parseDatabaseRuntimeEnv,
   type DatabaseRuntimeConfig,
 } from "@/db/env";
+import { isPlaceholderSecret } from "@/lib/env-secrets";
 
 /** Primary local app origin (pnpm dev). */
 export const PHASE2A_AUTH_ORIGIN = "http://127.0.0.1:3100";
@@ -25,19 +26,6 @@ export const LOCAL_AUTH_ORIGINS = [PHASE2A_AUTH_ORIGIN, PHASE2A_AUTH_E2E_ORIGIN]
 export type LocalAuthOrigin = (typeof LOCAL_AUTH_ORIGINS)[number];
 
 export const PHASE2A_AUTH_BASE_PATH = "/api/auth";
-
-const PLACEHOLDER_SECRET_MARKERS = [
-  "change-me",
-  "changeme",
-  "placeholder",
-  "your-secret",
-  "replace-me",
-  "replace_me",
-  "replace-with",
-  "replace_with",
-  "example",
-  "todo",
-] as const;
 
 export type AuthRuntimeEnvInput = {
   BETTER_AUTH_SECRET?: string | undefined;
@@ -70,11 +58,6 @@ export class AuthEnvValidationError extends Error {
 
 function reject(message: string): never {
   throw new AuthEnvValidationError(message);
-}
-
-function isPlaceholderSecret(secret: string): boolean {
-  const normalized = secret.trim().toLowerCase();
-  return PLACEHOLDER_SECRET_MARKERS.some((marker) => normalized.includes(marker));
 }
 
 function parseAuthDatabaseUrl(input: AuthRuntimeEnvInput): DatabaseRuntimeConfig {

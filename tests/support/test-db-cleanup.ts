@@ -62,6 +62,8 @@ export const TEST_DB_TABLE_ORDER = [
   "categories",
   "collections",
   "store_settings",
+  // rate limiting (no foreign keys)
+  "rate_limit_buckets",
   // Better Auth (reference user)
   "session",
   "account",
@@ -114,9 +116,9 @@ function single(value: unknown): unknown {
 /** Pure guard. Throws unless `target` is the owned TEST database endpoint. */
 export function assertTestDatabaseTarget(target: TestDbTarget): void {
   // postgres.js connects via path/socket and then ignores host and port.
-  // Real TCP defaults are `path: false` and `socket: undefined`; only a real
-  // value (non-empty string path, function/object socket) is refused.
-  if (typeof target.path === "string" && target.path !== "") {
+  // Real TCP defaults are `path: false` and `socket: undefined`; any truthy
+  // path (string, true, number, object) or a function/object socket is refused.
+  if (target.path) {
     throw new Error("Refusing cleanup: unix socket path connections are not allowed");
   }
   if (
