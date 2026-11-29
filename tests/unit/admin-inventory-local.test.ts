@@ -6,13 +6,13 @@
 import { describe, expect, it, beforeEach, beforeAll, afterAll } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { sql as drizzleSql } from "drizzle-orm";
 
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import type { CatalogDb } from "@/catalog/db";
 import { CatalogError } from "@/catalog/errors";
 import { loadValidatedCredentials } from "../../scripts/drizzle-credentials.mjs";
+import { resetTestDatabase } from "../support/test-db-cleanup";
 
 const credentials = loadValidatedCredentials("test");
 
@@ -44,23 +44,7 @@ describe("admin inventory ledger logic (local)", () => {
   let testVariantId: string;
 
   beforeEach(async () => {
-    // Clear catalog data in reverse dependency order
-    await db.execute(drizzleSql`DELETE FROM inventory_movements`);
-    await db.execute(drizzleSql`DELETE FROM inventory_balances`);
-    await db.execute(drizzleSql`DELETE FROM payment_events`);
-    await db.execute(drizzleSql`DELETE FROM inventory_reservations`);
-    await db.execute(drizzleSql`DELETE FROM order_items`);
-    await db.execute(drizzleSql`DELETE FROM orders`);
-    await db.execute(drizzleSql`DELETE FROM cart_items`);
-    await db.execute(drizzleSql`DELETE FROM carts`);
-    await db.execute(drizzleSql`DELETE FROM inventory_movements`);
-    await db.execute(drizzleSql`DELETE FROM inventory_balances`);
-    await db.execute(drizzleSql`DELETE FROM variant_prices`);
-    await db.execute(drizzleSql`DELETE FROM product_variant_option_values`);
-    await db.execute(drizzleSql`DELETE FROM product_option_values`);
-    await db.execute(drizzleSql`DELETE FROM product_options`);
-    await db.execute(drizzleSql`DELETE FROM product_variants`);
-    await db.execute(drizzleSql`DELETE FROM products`);
+    await resetTestDatabase(pgSql);
 
     // Create a base product and variant for testing
     const p = await service.createProduct({
@@ -269,22 +253,7 @@ describe("admin inventory concurrent last-unit oversell prevention (local)", () 
     const repo = new DrizzleCatalogRepository(db);
     service = new CatalogService(repo);
 
-    await db.execute(drizzleSql`DELETE FROM inventory_movements`);
-    await db.execute(drizzleSql`DELETE FROM inventory_balances`);
-    await db.execute(drizzleSql`DELETE FROM payment_events`);
-    await db.execute(drizzleSql`DELETE FROM inventory_reservations`);
-    await db.execute(drizzleSql`DELETE FROM order_items`);
-    await db.execute(drizzleSql`DELETE FROM orders`);
-    await db.execute(drizzleSql`DELETE FROM cart_items`);
-    await db.execute(drizzleSql`DELETE FROM carts`);
-    await db.execute(drizzleSql`DELETE FROM inventory_movements`);
-    await db.execute(drizzleSql`DELETE FROM inventory_balances`);
-    await db.execute(drizzleSql`DELETE FROM variant_prices`);
-    await db.execute(drizzleSql`DELETE FROM product_variant_option_values`);
-    await db.execute(drizzleSql`DELETE FROM product_option_values`);
-    await db.execute(drizzleSql`DELETE FROM product_options`);
-    await db.execute(drizzleSql`DELETE FROM product_variants`);
-    await db.execute(drizzleSql`DELETE FROM products`);
+    await resetTestDatabase(pgSql);
 
     const p = await service.createProduct({
       slug: "test-inventory-concurrent",

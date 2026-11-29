@@ -48,6 +48,8 @@ Run the available test commands:
 - Safe for CI without owned infrastructure
 - `ui-primitives.test.tsx` (jsdom component tests) is portable: included in
   `pnpm test:ci`, DB-free
+- `test-support-cleanup.test.ts` derives every table from `@/db/schema` and
+  fails if `TEST_DB_TABLE_ORDER` misses a table or violates a foreign key
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets
@@ -76,6 +78,31 @@ Run the available test commands:
   reservation transitions
 - `customer-service-local.test.ts` — TEST DB address/default ownership and
   wishlist isolation
+- `admin-catalog-{categories,collections,organization,products,variants}-local.test.ts`
+  — TEST DB admin catalog route handler + service + repository integration
+- `admin-inventory-local.test.ts` — TEST DB inventory ledger integrity and
+  last-unit oversell prevention
+- `inventory-ledger-backfill-local.test.ts` — migration 0005 reason-aware
+  backfill against a temporary table
+- `test-support-factories-local.test.ts` — TEST DB commerce factories, the
+  shared reset helper and its target guard, and the D-11 valid-order
+  predicate against real Postgres
+
+### Test support (TEST DB)
+
+- `tests/support/test-db-cleanup.ts` holds the single foreign-key-ordered
+  table list (`TEST_DB_TABLE_ORDER`) and `resetTestDatabase(sql, options)`.
+  The reset refuses any target other than
+  `127.0.0.1:55433/nomi_numi_shop_test` before writing. Auth tables are
+  reset only with `includeAuth: true`; the default removes factory users
+  (`@nomi-numi.test`) only. Every `*-local` suite and the E2E global setup
+  use it. **Each schema step appends its new tables to this list in
+  foreign-key order**; `test-support-cleanup.test.ts` fails CI otherwise.
+- `tests/support/commerce-factories.ts` creates verified customer/admin
+  users, addresses, carts and orders (PHP/USD, every payment state, with
+  items and payment events) that satisfy the real constraints.
+- `tests/support/catalog-factories.ts` and `catalog-builders.ts` create
+  catalog data; `tests/support/http.ts` builds same-origin mutation requests.
 
 These path locks are **intentional safety guards** preventing accidental
 mutation of external projects or databases. Local full coverage remains

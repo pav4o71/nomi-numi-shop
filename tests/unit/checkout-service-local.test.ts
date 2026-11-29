@@ -19,6 +19,7 @@ import {
   orderItems,
   user,
 } from "@/db/schema";
+import { resetTestDatabase } from "../support/test-db-cleanup";
 
 function createDeferred() {
   let resolve!: () => void;
@@ -68,23 +69,7 @@ describe("CheckoutService integration (local)", () => {
   });
 
   beforeEach(async () => {
-    // Clean DB
-    await db.execute(sql`DELETE FROM payment_events`);
-    await db.execute(sql`DELETE FROM inventory_reservations`);
-    await db.execute(sql`DELETE FROM order_items`);
-    await db.execute(sql`DELETE FROM orders`);
-    await db.execute(sql`DELETE FROM cart_items`);
-    await db.execute(sql`DELETE FROM carts`);
-    await db.execute(sql`DELETE FROM inventory_movements`);
-    await db.execute(sql`DELETE FROM inventory_balances`);
-    await db.execute(sql`DELETE FROM variant_prices`);
-    await db.execute(sql`DELETE FROM product_variant_option_values`);
-    await db.execute(sql`DELETE FROM product_option_values`);
-    await db.execute(sql`DELETE FROM product_options`);
-    await db.execute(sql`DELETE FROM product_variants`);
-    await db.execute(sql`DELETE FROM products`);
-    await db.execute(sql`DELETE FROM categories`);
-    await db.execute(sql`DELETE FROM collections`);
+    await resetTestDatabase(pgSql);
 
     // Setup Product & Variant
     const p = await catalogService.createProduct({

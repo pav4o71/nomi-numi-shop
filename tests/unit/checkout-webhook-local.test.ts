@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { loadValidatedCredentials } from "../../scripts/drizzle-credentials.mjs";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { CheckoutService } from "@/checkout/service";
 import { DrizzleCheckoutRepository } from "@/checkout/repository";
 import type { CheckoutDb } from "@/checkout/db";
@@ -11,6 +11,7 @@ import { DrizzleCartRepository } from "@/cart/repository";
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import { inventoryReservations, orders, paymentEvents } from "@/db/schema";
+import { resetTestDatabase } from "../support/test-db-cleanup";
 
 describe("checkout payment webhook concurrency (local)", () => {
   let pgSql: ReturnType<typeof postgres>;
@@ -48,23 +49,7 @@ describe("checkout payment webhook concurrency (local)", () => {
   });
 
   beforeEach(async () => {
-    // Clean DB
-    await db.execute(sql`DELETE FROM payment_events`);
-    await db.execute(sql`DELETE FROM inventory_reservations`);
-    await db.execute(sql`DELETE FROM order_items`);
-    await db.execute(sql`DELETE FROM orders`);
-    await db.execute(sql`DELETE FROM cart_items`);
-    await db.execute(sql`DELETE FROM carts`);
-    await db.execute(sql`DELETE FROM inventory_movements`);
-    await db.execute(sql`DELETE FROM inventory_balances`);
-    await db.execute(sql`DELETE FROM variant_prices`);
-    await db.execute(sql`DELETE FROM product_variant_option_values`);
-    await db.execute(sql`DELETE FROM product_option_values`);
-    await db.execute(sql`DELETE FROM product_options`);
-    await db.execute(sql`DELETE FROM product_variants`);
-    await db.execute(sql`DELETE FROM products`);
-    await db.execute(sql`DELETE FROM categories`);
-    await db.execute(sql`DELETE FROM collections`);
+    await resetTestDatabase(pgSql);
 
     // Setup Product & Variant
     const p = await catalogService.createProduct({
