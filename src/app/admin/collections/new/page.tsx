@@ -10,7 +10,6 @@ export const metadata: Metadata = {
 
 /**
  * Phase 4B admin collection creation page.
- *
  */
 export default async function AdminNewCollectionPage() {
   await requireAdminPage(await headers(), "/admin/collections/new");

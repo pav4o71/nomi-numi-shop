@@ -10,7 +10,6 @@ export const metadata: Metadata = {
 
 /**
  * Phase 4C admin product creation page.
- *
  */
 export default async function AdminNewProductPage() {
   await requireAdminPage(await headers(), "/admin/products/new");

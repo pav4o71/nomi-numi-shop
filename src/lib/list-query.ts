@@ -6,7 +6,7 @@
  * reach SQL only as bound parameters, with LIKE wildcards escaped.
  */
 
-import { or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 
 import { ApiError, type ApiErrorIssue } from "@/lib/http/api-error";
@@ -51,7 +51,9 @@ function collectValues(raw: RawQuery): Map<string, string[]> {
  * Lenient: the first value wins. Empty strings count as absent.
  */
 function toInput(values: Map<string, string[]>, strict: boolean): Record<string, unknown> {
-  const input: Record<string, unknown> = {};
+  // Null prototype: `__proto__`, `constructor` and `prototype` become ordinary own keys,
+  // so strict mode reports them as unknown instead of silently dropping them.
+  const input: Record<string, unknown> = Object.create(null);
   for (const [key, list] of values) {
     if (list.length > 1 && strict) {
       input[key] = list;
@@ -155,26 +157,97 @@ export function idListFilter() {
   return csvListFilter(idFilter());
 }
 
+/** Reporting time zone is Asia/Manila (D-22): UTC+8, no DST. Single source for the offset. */
+export const REPORTING_TZ_UTC_OFFSET_HOURS = 8;
+const REPORTING_TZ_OFFSET_MS = REPORTING_TZ_UTC_OFFSET_HOURS * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Instants Postgres timestamptz can take as ISO text without error (years 0001-9999). */
+const MIN_INSTANT_MS = Date.parse("0001-01-01T00:00:00Z");
+const MAX_INSTANT_MS = Date.parse("9999-12-31T23:59:59.999Z");
+const MAX_OFFSET_HOURS = 15;
+
 /**
- * ISO 8601 date (`2026-11-01`, read as UTC midnight) or datetime with `Z` or
- * an offset. Yields a Date.
+ * Parses an ISO 8601 datetime with `Z` or an offset up to +/-15:59, to an
+ * instant within years 0001-9999. Returns null for anything else.
  */
-export function isoDateFilter() {
-  return z
-    .string()
-    .refine(
-      (value) =>
-        z.iso.date().safeParse(value).success ||
-        z.iso.datetime({ offset: true }).safeParse(value).success,
-      "Must be an ISO 8601 date or datetime.",
-    )
-    .transform((value) => new Date(value))
-    .refine((date) => !Number.isNaN(date.getTime()), "Must be a valid date.");
+function parseBoundedDatetime(value: string): Date | null {
+  if (!z.iso.datetime({ offset: true }).safeParse(value).success) return null;
+  const offset = /([+-])(\d{2})(?::?(\d{2}))?$/.exec(value);
+  if (offset && !value.endsWith("Z") && Number(offset[2]) > MAX_OFFSET_HOURS) return null;
+  const date = new Date(value);
+  return isBoundedInstant(date) ? date : null;
 }
 
-/** `from` / `to` pair of `isoDateFilter()`s. Spread into `filters`. */
+function isBoundedInstant(date: Date): boolean {
+  const ms = date.getTime();
+  return !Number.isNaN(ms) && ms >= MIN_INSTANT_MS && ms <= MAX_INSTANT_MS;
+}
+
+/** `YYYY-MM-DD` as 00:00 in the reporting time zone. Null when invalid or out of range. */
+function parseReportingDay(value: string): Date | null {
+  if (!z.iso.date().safeParse(value).success) return null;
+  const [y, m, d] = value.split("-").map(Number) as [number, number, number];
+  // setUTCFullYear: Date.UTC maps years 0-99 to 1900-1999.
+  const midnightUtc = new Date(0);
+  midnightUtc.setUTCFullYear(y, m - 1, d);
+  const date = new Date(midnightUtc.getTime() - REPORTING_TZ_OFFSET_MS);
+  return isBoundedInstant(date) ? date : null;
+}
+
+/**
+ * Whether `value` is an ISO 8601 datetime (`Z` or offset up to +/-15:59) that
+ * Postgres accepts: year >= 1 and within 0001-9999 after conversion to UTC.
+ */
+export function isBoundedIsoDatetime(value: string): boolean {
+  return parseBoundedDatetime(value) !== null;
+}
+
+/**
+ * ISO 8601 date-only value (`2026-11-01`, 00:00 Asia/Manila) or a datetime with
+ * `Z` or an offset up to +/-15:59 (taken as given). Years 0001-9999 only.
+ * `role: "from"` (default) yields the start instant. `role: "to"` yields an
+ * EXCLUSIVE upper bound: a date-only value becomes 00:00 Manila of the next day.
+ */
+export function isoDateFilter(role: "from" | "to" = "from") {
+  return z.string().transform((value, ctx) => {
+    const datetime = parseBoundedDatetime(value);
+    if (datetime) return datetime;
+    const day = parseReportingDay(value);
+    if (day) {
+      if (role === "from") return day;
+      const end = new Date(day.getTime() + DAY_MS);
+      if (!isBoundedInstant(end)) {
+        ctx.addIssue({ code: "custom", message: "Date is out of range." });
+        return z.NEVER;
+      }
+      return end;
+    }
+    ctx.addIssue({
+      code: "custom",
+      message: "Must be an ISO 8601 date or datetime within years 0001-9999.",
+    });
+    return z.NEVER;
+  });
+}
+
+/**
+ * `from` / `to` filters. Output: `from` is an inclusive lower bound and `to` is
+ * an EXCLUSIVE upper bound, so callers write `col >= from AND col < to`.
+ * Date-only values are Asia/Manila days (a date-only `to` includes that whole day).
+ */
 export function dateRangeFilters() {
-  return { from: isoDateFilter().optional(), to: isoDateFilter().optional() };
+  return { from: isoDateFilter("from").optional(), to: isoDateFilter("to").optional() };
+}
+
+export type DateRange = { from?: Date; to?: Date };
+
+/** `column >= from AND column < to` for whichever bounds are present; undefined when neither. */
+export function dateRangeCondition(column: SQLWrapper, range: DateRange): SQL | undefined {
+  const parts: SQL[] = [];
+  if (range.from) parts.push(sql`${column} >= ${range.from}`);
+  if (range.to) parts.push(sql`${column} < ${range.to}`);
+  return parts.length === 0 ? undefined : (and(...parts) as SQL);
 }
 
 type FilterShape = Record<string, z.ZodType>;
@@ -190,8 +263,10 @@ function assertNoReservedKeys(filters: FilterShape, reserved: readonly string[])
 
 function checkDateRange(filters: Record<string, unknown>, ctx: z.RefinementCtx) {
   const { from, to } = filters;
-  if (from instanceof Date && to instanceof Date && from.getTime() > to.getTime()) {
-    ctx.addIssue({ code: "custom", message: "`from` must not be after `to`.", path: ["from"] });
+  if (!(from instanceof Date) || !(to instanceof Date)) return;
+  // `to` is an exclusive upper bound in both forms, so the resolved range must be non-empty.
+  if (from.getTime() >= to.getTime()) {
+    ctx.addIssue({ code: "custom", message: "`from` must be before `to`.", path: ["from"] });
   }
 }
 
@@ -372,17 +447,24 @@ export function buildOffsetPage<T>(
 /* Keyset lists                                                               */
 /* -------------------------------------------------------------------------- */
 
-/** `t` is an ISO 8601 timestamp string (keep DB precision); `id` is the row id tiebreaker. */
+/**
+ * Keyset cursors carry `t` (ISO 8601 timestamp) and `id` (row id tiebreaker).
+ *
+ * Timestamp columns used for keyset ordering MUST have millisecond precision
+ * (`timestamp({ withTimezone: true, precision: 3 })`) so a JS `Date` round trip
+ * is exact. With microsecond columns, rows within the same millisecond as a page
+ * boundary can be skipped or repeated.
+ */
 export type Cursor = { t: string; id: string };
+
+/** Cursor input: a `Date` is serialised with `toISOString()`. */
+export type CursorInput = { t: Date | string; id: string };
 
 const cursorPayloadSchema = z.strictObject({
   t: z
     .string()
     .max(64)
-    .refine(
-      (value) => z.iso.datetime({ offset: true }).safeParse(value).success,
-      "Must be an ISO 8601 datetime.",
-    ),
+    .refine(isBoundedIsoDatetime, "Must be an ISO 8601 datetime (years 0001-9999)."),
   id: idFilter(),
 });
 
@@ -392,8 +474,14 @@ function invalidCursor(): ApiError {
   });
 }
 
-export function encodeCursor(cursor: Cursor): string {
-  const parsed = cursorPayloadSchema.safeParse({ t: cursor.t, id: cursor.id });
+export function encodeCursor(cursor: CursorInput): string {
+  const { t } = cursor;
+  if (t instanceof Date && !isBoundedInstant(t))
+    throw new Error("Cannot encode an invalid cursor.");
+  const parsed = cursorPayloadSchema.safeParse({
+    t: t instanceof Date ? t.toISOString() : t,
+    id: cursor.id,
+  });
   if (!parsed.success) throw new Error("Cannot encode an invalid cursor.");
   return Buffer.from(JSON.stringify({ t: parsed.data.t, id: parsed.data.id }), "utf8").toString(
     "base64url",
@@ -496,7 +584,7 @@ export type KeysetPage<T> = { items: T[]; nextCursor: string | null };
 export function buildKeysetPage<T>(
   rows: readonly T[],
   limit: number,
-  cursorOf: (item: T) => Cursor,
+  cursorOf: (item: T) => CursorInput,
 ): KeysetPage<T> {
   if (rows.length <= limit) return { items: [...rows], nextCursor: null };
   const items = rows.slice(0, limit);

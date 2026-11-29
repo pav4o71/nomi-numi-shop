@@ -11,6 +11,13 @@ import { ApiError } from "@/lib/http/api-error";
 
 const CROSS_ORIGIN_MESSAGE = "Cross-origin request rejected.";
 
+function isLoopbackOriginAllowed(origin: string): boolean {
+  return (
+    process.env.NODE_ENV !== "production" &&
+    (LOCAL_AUTH_ORIGINS as readonly string[]).includes(origin)
+  );
+}
+
 function requestOrigin(request: Request): string | null {
   try {
     return new URL(request.url).origin;
@@ -20,19 +27,21 @@ function requestOrigin(request: Request): string | null {
 }
 
 /**
- * With an `Origin` header: it must equal the request origin or a trusted local
- * auth origin. Without it: only `Sec-Fetch-Site: same-origin` is accepted.
- * Everything else fails closed with FORBIDDEN (403).
+ * With an `Origin` header: it must equal the request origin or, outside
+ * production only, a loopback `LOCAL_AUTH_ORIGINS` entry. Without it: only
+ * `Sec-Fetch-Site: same-origin` is accepted. `Origin: null` and everything else
+ * fail closed with FORBIDDEN (403).
+ *
+ * Production deployment requirement (Phase 13 / O-9): compare against a
+ * canonical public origin from configuration instead of the origin derived from
+ * `request.url`, which depends on the Host header seen by the server.
  */
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
 
   if (origin !== null) {
     const self = requestOrigin(request);
-    if (
-      (self !== null && origin === self) ||
-      (LOCAL_AUTH_ORIGINS as readonly string[]).includes(origin)
-    ) {
+    if ((self !== null && origin === self) || isLoopbackOriginAllowed(origin)) {
       return;
     }
     throw new ApiError("FORBIDDEN", CROSS_ORIGIN_MESSAGE);

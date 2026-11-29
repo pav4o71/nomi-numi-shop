@@ -10,7 +10,6 @@ export const metadata: Metadata = {
 
 /**
  * Phase 4A admin category creation page.
- *
  */
 export default async function AdminNewCategoryPage() {
   await requireAdminPage(await headers(), "/admin/categories/new");

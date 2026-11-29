@@ -208,6 +208,13 @@ describe("AdminNav", () => {
     expect(all).toEqual(["Home", "A", "C", "B"]);
   });
 
+  it("gives every nav link a 44px minimum touch height", () => {
+    render(<AdminNav />);
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.classList.contains("min-h-11"), link.textContent ?? "").toBe(true);
+    }
+  });
+
   it("calls onNavigate when a link is followed", async () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
@@ -299,6 +306,36 @@ describe("AdminMobileNav", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("gives every link in the sheet a 44px minimum touch height", async () => {
+    const user = userEvent.setup();
+    render(<AdminMobileNav logoutHref="/logout" />);
+    await user.click(screen.getByRole("button", { name: "Open admin navigation" }));
+    const dialog = await screen.findByRole("dialog");
+    const links = within(dialog).getAllByRole("link");
+    expect(links.length).toBe(ADMIN_NAV_ITEMS.length + 2);
+    for (const link of links) {
+      expect(link.classList.contains("min-h-11"), link.textContent ?? "").toBe(true);
+    }
+    expect(
+      within(dialog)
+        .getByRole("link", { name: /Storefront/ })
+        .classList.contains("min-h-11"),
+    ).toBe(true);
+    expect(
+      within(dialog).getByRole("link", { name: "Sign out" }).classList.contains("min-h-11"),
+    ).toBe(true);
+  });
+
+  it("is not a banner landmark, before or after opening (only the site header is)", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<AdminMobileNav logoutHref="/logout" />);
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(container.querySelector("header")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open admin navigation" }));
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("banner")).toBeNull();
   });
 
   it("can be reopened after a link closed it", async () => {

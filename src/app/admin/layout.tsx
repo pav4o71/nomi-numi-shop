@@ -44,13 +44,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="mt-auto flex flex-col gap-1 pt-8 text-sm">
           <Link
             href="/"
-            className="rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
           >
             ← Storefront
           </Link>
           <Link
             href={AUTH_UI_ROUTES.logout}
-            className="rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
           >
             Sign out
           </Link>

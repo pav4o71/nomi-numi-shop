@@ -17,7 +17,6 @@ export const metadata: Metadata = {
  * Phase 4B admin collection edit page.
  *
  * Loads the collection by ID and pre-populates the form.
- *
  */
 export default async function AdminEditCollectionPage({
   params,

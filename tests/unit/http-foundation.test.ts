@@ -123,6 +123,58 @@ describe("assertSameOrigin", () => {
   });
 });
 
+describe("assertSameOrigin loopback origins by NODE_ENV", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(LOCAL_AUTH_ORIGINS)("rejects %s when NODE_ENV=production", (origin) => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(thrownBy(() => assertSameOrigin(req({ origin })))).toMatchObject({
+      code: "FORBIDDEN",
+      message: "Cross-origin request rejected.",
+    });
+  });
+
+  it.each(["development", "test"])("accepts loopback origins when NODE_ENV=%s", (env) => {
+    vi.stubEnv("NODE_ENV", env);
+    for (const origin of LOCAL_AUTH_ORIGINS) {
+      expect(() => assertSameOrigin(req({ origin }))).not.toThrow();
+    }
+  });
+
+  it("still accepts the request's own origin in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => assertSameOrigin(req({ origin: "https://shop.example.test" }))).not.toThrow();
+  });
+
+  it("a request served from a loopback origin is same-origin in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const url = "http://127.0.0.1:3100/api/x";
+    expect(() => assertSameOrigin(req({ origin: "http://127.0.0.1:3100" }, url))).not.toThrow();
+  });
+
+  it("still accepts Sec-Fetch-Site: same-origin without Origin in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => assertSameOrigin(req({ "sec-fetch-site": "same-origin" }))).not.toThrow();
+  });
+
+  it("reads NODE_ENV at call time, not import time", () => {
+    const origin = LOCAL_AUTH_ORIGINS[0];
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => assertSameOrigin(req({ origin }))).toThrow(ApiError);
+    vi.stubEnv("NODE_ENV", "development");
+    expect(() => assertSameOrigin(req({ origin }))).not.toThrow();
+  });
+
+  it("a foreign origin is rejected regardless of NODE_ENV", () => {
+    for (const env of ["production", "development", "test"]) {
+      vi.stubEnv("NODE_ENV", env);
+      expect(() => assertSameOrigin(req({ origin: "https://evil.example" }))).toThrow(ApiError);
+    }
+  });
+});
+
 /* -------------------------------------------------------------------------- */
 /* assertJsonContentType                                                      */
 /* -------------------------------------------------------------------------- */

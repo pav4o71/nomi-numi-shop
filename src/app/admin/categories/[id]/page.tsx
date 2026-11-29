@@ -17,7 +17,6 @@ export const metadata: Metadata = {
  * Phase 4A admin category edit page.
  *
  * Loads the category by ID and pre-populates the form.
- *
  */
 export default async function AdminEditCategoryPage({
   params,

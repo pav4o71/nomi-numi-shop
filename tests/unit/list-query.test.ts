@@ -4,7 +4,7 @@
  */
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { categories, collections } from "@/db/schema";
 import { ApiError } from "@/lib/http/api-error";
@@ -29,8 +29,11 @@ import {
   idListFilter,
   ilikeContains,
   ilikeContainsAny,
+  dateRangeCondition,
+  isBoundedIsoDatetime,
   isoDateFilter,
   orderByFromSort,
+  REPORTING_TZ_UTC_OFFSET_HOURS,
   type Cursor,
 } from "@/lib/list-query";
 
@@ -382,14 +385,19 @@ describe("createOffsetListQuery filters", () => {
     expect(parser.parse({ customerId: "x".repeat(200) }).filters.customerId).toHaveLength(200);
   });
 
-  it("parses ISO dates as UTC midnight and datetimes with Z or offsets", () => {
+  it("parses date-only values as Asia/Manila days and datetimes as given", () => {
+    // D-22 changed the semantics on purpose: date-only is no longer UTC midnight.
+    //  - from "2026-11-01": was 2026-11-01T00:00Z, now 00:00 Manila = 2026-10-31T16:00Z.
+    //  - to "2026-11-02T10:30:00+08:00" is a datetime, taken as given = 02:30Z (unchanged).
     const q = parser.parse({
       from: "2026-11-01",
       to: "2026-11-02T10:30:00+08:00",
     });
-    expect(q.filters.from).toEqual(new Date("2026-11-01T00:00:00.000Z"));
+    expect(q.filters.from).toEqual(new Date("2026-10-31T16:00:00.000Z"));
     expect(q.filters.to).toEqual(new Date("2026-11-02T02:30:00.000Z"));
-    expect(parser.parse({ from: "2026-11-01T00:00:00Z" }).filters.from).toBeInstanceOf(Date);
+    expect(parser.parse({ from: "2026-11-01T00:00:00Z" }).filters.from).toEqual(
+      new Date("2026-11-01T00:00:00.000Z"),
+    );
   });
 
   it.each([
@@ -700,5 +708,312 @@ describe("buildKeysetPage", () => {
     const page = buildKeysetPage(rows, 1, cursorOf);
     const parsed = createKeysetListQuery().parse({ cursor: page.nextCursor as string });
     expect(parsed.cursor).toEqual({ t: "2026-11-03T00:00:00.000Z", id: "e3" });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* D-22 Asia/Manila date ranges                                               */
+/* -------------------------------------------------------------------------- */
+
+describe("date filters follow Asia/Manila (D-22)", () => {
+  const parser = makeParser();
+  const iso = (d: unknown) => (d as Date).toISOString();
+
+  it("uses a fixed UTC+8 offset", () => {
+    expect(REPORTING_TZ_UTC_OFFSET_HOURS).toBe(8);
+  });
+
+  it("date-only from is 00:00 Manila (previous day 16:00Z)", () => {
+    expect(iso(parser.parse({ from: "2026-11-01" }).filters.from)).toBe("2026-10-31T16:00:00.000Z");
+  });
+
+  it("date-only to is the exclusive 00:00 Manila of the next day", () => {
+    expect(iso(parser.parse({ to: "2026-11-30" }).filters.to)).toBe("2026-11-30T16:00:00.000Z");
+  });
+
+  it("the same date-only day is valid and covers exactly 24 hours", () => {
+    const q = parser.parse({ from: "2026-11-01", to: "2026-11-01" });
+    expect(iso(q.filters.from)).toBe("2026-10-31T16:00:00.000Z");
+    expect(iso(q.filters.to)).toBe("2026-11-01T16:00:00.000Z");
+    expect((q.filters.to as Date).getTime() - (q.filters.from as Date).getTime()).toBe(86_400_000);
+  });
+
+  it("rejects a date-only from after to", () => {
+    const error = errorOf(parser.safeParse({ from: "2026-11-02", to: "2026-11-01" }));
+    expect(error.issues[0]?.path).toEqual(["from"]);
+  });
+
+  it("accepts a date-only from one day before to", () => {
+    expect(parser.safeParse({ from: "2026-11-01", to: "2026-11-02" }).success).toBe(true);
+  });
+
+  it("rejects a datetime from equal to to (to is exclusive)", () => {
+    expect(
+      parser.safeParse({ from: "2026-11-01T00:00:00Z", to: "2026-11-01T00:00:00Z" }).success,
+    ).toBe(false);
+    // The same instant written with a different offset is still equal.
+    expect(
+      parser.safeParse({ from: "2026-11-01T08:00:00+08:00", to: "2026-11-01T00:00:00Z" }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a datetime from one millisecond before to", () => {
+    expect(
+      parser.safeParse({ from: "2026-11-01T00:00:00.000Z", to: "2026-11-01T00:00:00.001Z" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("takes datetime values as given, whatever the offset", () => {
+    const q = parser.parse({ from: "2026-11-01T10:00:00Z", to: "2026-11-01T20:00:00-05:00" });
+    expect(iso(q.filters.from)).toBe("2026-11-01T10:00:00.000Z");
+    expect(iso(q.filters.to)).toBe("2026-11-02T01:00:00.000Z");
+  });
+
+  it("a datetime to is not extended by a day", () => {
+    expect(iso(parser.parse({ to: "2026-11-30T00:00:00Z" }).filters.to)).toBe(
+      "2026-11-30T00:00:00.000Z",
+    );
+  });
+
+  it("mixes a date-only bound with a datetime bound", () => {
+    const q = parser.parse({ from: "2026-11-01", to: "2026-11-01T12:00:00Z" });
+    expect(iso(q.filters.from)).toBe("2026-10-31T16:00:00.000Z");
+    expect(iso(q.filters.to)).toBe("2026-11-01T12:00:00.000Z");
+  });
+
+  it.each([
+    ["month rollover", "2026-11-30", "2026-11-30T16:00:00.000Z"],
+    ["year rollover", "2026-12-31", "2026-12-31T16:00:00.000Z"],
+    ["non-leap February end", "2026-02-28", "2026-02-28T16:00:00.000Z"],
+    ["leap February 28", "2028-02-28", "2028-02-28T16:00:00.000Z"],
+    ["leap February 29", "2028-02-29", "2028-02-29T16:00:00.000Z"],
+    ["first of month", "2026-03-01", "2026-03-01T16:00:00.000Z"],
+  ])("date-only to resolves correctly across %s", (_name, day, expected) => {
+    expect(iso(parser.parse({ to: day }).filters.to)).toBe(expected);
+  });
+
+  it("from and to resolve consistently across a year boundary", () => {
+    const q = parser.parse({ from: "2026-12-31", to: "2027-01-01" });
+    expect(iso(q.filters.from)).toBe("2026-12-30T16:00:00.000Z");
+    expect(iso(q.filters.to)).toBe("2027-01-01T16:00:00.000Z");
+  });
+
+  it("applies to keyset filters too", () => {
+    const keyset = createKeysetListQuery({ filters: dateRangeFilters() });
+    const q = keyset.parse({ from: "2026-11-01", to: "2026-11-01" });
+    expect(iso(q.filters.from)).toBe("2026-10-31T16:00:00.000Z");
+    expect(iso(q.filters.to)).toBe("2026-11-01T16:00:00.000Z");
+  });
+
+  it("isoDateFilter role only changes date-only input", () => {
+    expect(iso(isoDateFilter("to").parse("2026-11-01"))).toBe("2026-11-01T16:00:00.000Z");
+    expect(iso(isoDateFilter("from").parse("2026-11-01"))).toBe("2026-10-31T16:00:00.000Z");
+    expect(iso(isoDateFilter().parse("2026-11-01"))).toBe("2026-10-31T16:00:00.000Z");
+    expect(iso(isoDateFilter("to").parse("2026-11-01T00:00:00Z"))).toBe("2026-11-01T00:00:00.000Z");
+  });
+});
+
+describe("dateRangeCondition", () => {
+  const column = categories.createdAt;
+  const from = new Date("2026-10-31T16:00:00.000Z");
+  const to = new Date("2026-11-01T16:00:00.000Z");
+  const render = (range: { from?: Date; to?: Date }) =>
+    dialect.sqlToQuery(
+      dateRangeCondition(column, range) as NonNullable<ReturnType<typeof ilikeContains>>,
+    );
+
+  it("emits >= from AND < to with bound parameters", () => {
+    const query = render({ from, to });
+    expect(query.sql).toBe('("categories"."created_at" >= $1 and "categories"."created_at" < $2)');
+    expect(query.params).toEqual([from, to]);
+  });
+
+  it("emits only the lower bound for a from-only range", () => {
+    const query = render({ from });
+    expect(query.sql).toBe('"categories"."created_at" >= $1');
+    expect(query.params).toEqual([from]);
+  });
+
+  it("emits only an exclusive upper bound for a to-only range", () => {
+    const query = render({ to });
+    expect(query.sql).toBe('"categories"."created_at" < $1');
+    expect(query.params).toEqual([to]);
+  });
+
+  it("returns undefined when neither bound is present", () => {
+    expect(dateRangeCondition(column, {})).toBeUndefined();
+    expect(dateRangeCondition(column, { from: undefined, to: undefined })).toBeUndefined();
+  });
+
+  it("never inlines dates into the SQL text", () => {
+    expect(render({ from, to }).sql).not.toContain("2026");
+  });
+});
+
+describe("bounded ISO instants (filters and cursor t)", () => {
+  const parser = makeParser();
+  const cursorWith = (t: string) => () => decodeCursor(rawCursor({ t, id: "a" }));
+
+  const rejected: [string, string][] = [
+    ["year 0000 datetime", "0000-01-01T00:00:00Z"],
+    ["offset +16:00", "2026-01-01T00:00:00+16:00"],
+    ["offset -16:00", "2026-01-01T00:00:00-16:00"],
+    ["offset +99:00", "2026-01-01T00:00:00+99:00"],
+    ["overflow past 9999 after conversion", "9999-12-31T23:59:59-01:00"],
+    ["underflow before 0001 after conversion", "0001-01-01T00:00:00+01:00"],
+    ["impossible date 2026-02-30", "2026-02-30T00:00:00Z"],
+  ];
+  const accepted: [string, string][] = [
+    ["offset +15:59", "2026-01-01T00:00:00+15:59"],
+    ["offset -15:59", "2026-01-01T00:00:00-15:59"],
+    ["0001-01-02", "0001-01-02T00:00:00Z"],
+    ["9999-12-31 end", "9999-12-31T23:59:59Z"],
+  ];
+
+  it.each(rejected)("isoDateFilter rejects %s", (_name, value) => {
+    expect(isoDateFilter().safeParse(value).success).toBe(false);
+    expect(isoDateFilter("to").safeParse(value).success).toBe(false);
+    expect(errorOf(parser.safeParse({ from: value })).code).toBe("INVALID_INPUT");
+    expect(isBoundedIsoDatetime(value)).toBe(false);
+  });
+
+  it.each(accepted)("isoDateFilter accepts %s", (_name, value) => {
+    expect(isoDateFilter().safeParse(value).success).toBe(true);
+    expect(isBoundedIsoDatetime(value)).toBe(true);
+  });
+
+  it.each(rejected)("cursor t rejects %s as INVALID_INPUT", (_name, value) => {
+    expect(cursorWith(value)).toThrow(ApiError);
+    expect(cursorWith(value)).toThrow("Invalid cursor.");
+  });
+
+  it.each(accepted)("cursor t accepts %s", (_name, value) => {
+    expect(cursorWith(value)()).toEqual({ t: value, id: "a" });
+  });
+
+  it("rejects date-only values outside the range and impossible days", () => {
+    for (const day of ["0000-01-01", "0001-01-01", "2026-02-30", "2026-13-01", "10000-01-01"]) {
+      expect(isoDateFilter().safeParse(day).success, day).toBe(false);
+    }
+    // 0001-01-01 at Manila midnight is before year 0001 UTC; the next day is fine.
+    expect(isoDateFilter().safeParse("0001-01-02").success).toBe(true);
+    expect(isoDateFilter("to").safeParse("0001-01-02").success).toBe(true);
+  });
+
+  it("accepts the last representable date-only day", () => {
+    expect(isoDateFilter("to").safeParse("9999-12-31").success).toBe(true);
+    expect(isoDateFilter("from").safeParse("9999-12-31").success).toBe(true);
+  });
+
+  it("isBoundedIsoDatetime rejects non-datetimes", () => {
+    for (const v of ["", "2026-11-01", "yesterday", "2026-11-01T00:00:00"]) {
+      expect(isBoundedIsoDatetime(v), v).toBe(false);
+    }
+  });
+
+  it("encodeCursor refuses out-of-range string timestamps", () => {
+    expect(() => encodeCursor({ t: "0000-01-01T00:00:00Z", id: "a" })).toThrow();
+    expect(() => encodeCursor({ t: "2026-01-01T00:00:00+16:00", id: "a" })).toThrow();
+  });
+});
+
+describe("prototype-key parameters", () => {
+  const offset = createOffsetListQuery({ sortFields: ["created_at"] });
+  const offsetLenient = createOffsetListQuery({ sortFields: ["created_at"], mode: "lenient" });
+  const keyset = createKeysetListQuery();
+  const keysetLenient = createKeysetListQuery({ mode: "lenient" });
+  const search = createSearchQueryParser();
+  const searchLenient = createSearchQueryParser({ mode: "lenient" });
+
+  /** A record with an own `__proto__` property, as JSON.parse produces. */
+  const ownProto = () => JSON.parse('{"__proto__":"x"}') as Record<string, string>;
+
+  const inputs: [string, () => URLSearchParams | Record<string, string>][] = [
+    ["URLSearchParams __proto__", () => new URLSearchParams("__proto__=x")],
+    ["URLSearchParams constructor", () => new URLSearchParams("constructor=x")],
+    ["URLSearchParams prototype", () => new URLSearchParams("prototype=x")],
+    ["record own __proto__", ownProto],
+    ["record constructor", () => ({ constructor: "x" })],
+    ["record prototype", () => ({ prototype: "x" })],
+  ];
+
+  afterEach(() => {
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it.each(inputs)("strict offset parser answers INVALID_INPUT for %s", (_name, make) => {
+    expect(errorOf(offset.safeParse(make())).code).toBe("INVALID_INPUT");
+  });
+
+  it.each(inputs)("strict keyset parser answers INVALID_INPUT for %s", (_name, make) => {
+    expect(errorOf(keyset.safeParse(make())).code).toBe("INVALID_INPUT");
+  });
+
+  it.each(inputs)("strict search parser answers INVALID_INPUT for %s", (_name, make) => {
+    expect(errorOf(search.safeParse(make())).code).toBe("INVALID_INPUT");
+  });
+
+  it.each(inputs)("lenient parsers ignore %s", (_name, make) => {
+    const q = offsetLenient.parse(make());
+    expect(q.page).toBe(1);
+    expect(q.filters).toEqual({});
+    expect(keysetLenient.parse(make()).filters).toEqual({});
+    expect(searchLenient.parse(make())).toEqual({ q: "" });
+  });
+
+  it("a __proto__ value never replaces the result prototype", () => {
+    const q = offsetLenient.parse(ownProto());
+    expect(Object.getPrototypeOf(q.filters)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(q)).toBe(Object.prototype);
+  });
+
+  it("still parses legitimate params alongside an ignored prototype key (lenient)", () => {
+    expect(offsetLenient.parse(new URLSearchParams("__proto__=x&page=3")).page).toBe(3);
+  });
+});
+
+describe("Date cursors", () => {
+  it("encodeCursor with a Date round-trips through decodeCursor as an ISO string", () => {
+    const at = new Date("2026-11-01T10:20:30.123Z");
+    expect(decodeCursor(encodeCursor({ t: at, id: "ord_1" }))).toEqual({
+      t: "2026-11-01T10:20:30.123Z",
+      id: "ord_1",
+    });
+  });
+
+  it("matches the encoding of the equivalent ISO string", () => {
+    const at = new Date("2026-11-01T10:20:30.123Z");
+    expect(encodeCursor({ t: at, id: "a" })).toBe(
+      encodeCursor({ t: "2026-11-01T10:20:30.123Z", id: "a" }),
+    );
+  });
+
+  it.each([
+    ["an invalid Date", new Date("nope")],
+    ["a Date before year 0001", new Date("0000-06-01T00:00:00Z")],
+  ])("throws for %s", (_name, t) => {
+    expect(() => encodeCursor({ t, id: "a" })).toThrow("Cannot encode an invalid cursor.");
+  });
+
+  it("still validates id when t is a Date", () => {
+    expect(() => encodeCursor({ t: new Date(), id: "" })).toThrow();
+  });
+
+  it("buildKeysetPage accepts a cursorOf that returns a Date", () => {
+    type Row = { id: string; createdAt: Date };
+    const rows: Row[] = [
+      { id: "e3", createdAt: new Date("2026-11-03T00:00:00.000Z") },
+      { id: "e2", createdAt: new Date("2026-11-02T00:00:00.000Z") },
+      { id: "e1", createdAt: new Date("2026-11-01T00:00:00.000Z") },
+    ];
+    const cursorOf = (r: Row) => ({ t: r.createdAt, id: r.id });
+    const page = buildKeysetPage(rows, 2, cursorOf);
+    expect(page.items).toHaveLength(2);
+    expect(decodeCursor(page.nextCursor as string)).toEqual({
+      t: "2026-11-02T00:00:00.000Z",
+      id: "e2",
+    });
+    expect(buildKeysetPage(rows, 3, cursorOf).nextCursor).toBeNull();
   });
 });

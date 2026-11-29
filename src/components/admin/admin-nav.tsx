@@ -10,7 +10,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { cn } from "@/lib/utils";
 
 const linkClass =
-  "block rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 interface AdminNavProps extends Omit<React.ComponentProps<"nav">, "children"> {
   items?: readonly AdminNavItem[];
@@ -92,7 +92,7 @@ function AdminMobileNav({ logoutHref }: { logoutHref: string }) {
   const close = React.useCallback(() => setOpen(false), []);
 
   return (
-    <header className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2 sm:hidden">
+    <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2 sm:hidden">
       <Link
         href="/admin"
         className="font-display text-lg font-semibold tracking-tight text-primary"
@@ -132,7 +132,7 @@ function AdminMobileNav({ logoutHref }: { logoutHref: string }) {
           </div>
         </SheetContent>
       </Sheet>
-    </header>
+    </div>
   );
 }
 
