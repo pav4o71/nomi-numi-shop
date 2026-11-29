@@ -5,13 +5,16 @@ import { adminCatalogErrorResponse } from "@/catalog/admin";
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import { getRuntimeDb } from "@/db/runtime";
+import { createSearchQueryParser } from "@/lib/list-query";
+
+/** Strict: only `q` (trimmed, 0-100 chars) is accepted; unknown params are 400. */
+const searchQuery = createSearchQueryParser();
 
 export async function GET(request: Request) {
   try {
     await requireAdmin(await headers());
 
-    const { searchParams } = new URL(request.url);
-    const q = searchParams.get("q") ?? "";
+    const { q } = searchQuery.parse(new URL(request.url).searchParams);
 
     const service = new CatalogService(new DrizzleCatalogRepository(getRuntimeDb()));
     const collections = await service.searchCollections(q);

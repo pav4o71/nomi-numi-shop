@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { requireAdminPage } from "@/auth/guards";
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import { getRuntimeDb } from "@/db/runtime";
@@ -9,6 +11,7 @@ export default async function AdminEditProductOrganizationPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await requireAdminPage(await headers(), `/admin/products/${id}/organization`);
   const repo = new DrizzleCatalogRepository(getRuntimeDb());
   const service = new CatalogService(repo);
 

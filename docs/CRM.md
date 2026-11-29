@@ -272,7 +272,8 @@ Entries marked _provisional_ await the owner decision named in them.
   transaction never calls `getRuntimeDb()`. _Reason:_ `src/db/runtime.ts` uses `max: 1`; a
   nested acquisition deadlocks the pool (security audit).
 - **D-07 — Errors.** Body `{code, message, issues}`; codes `INVALID_INPUT` 400,
-  `NOT_FOUND` 404, `CONFLICT` / `INVALID_TRANSITION` / `IDEMPOTENCY_CONFLICT` /
+  `FORBIDDEN` 403 (cross-origin rejection, D-14; wrong-role responses keep the
+  authorization body `{code}`), `NOT_FOUND` 404, `CONFLICT` / `INVALID_TRANSITION` / `IDEMPOTENCY_CONFLICT` /
   `PRECONDITION_FAILED` 409, `GONE` 410, `EXPORT_TOO_LARGE` 422,
   `RATE_LIMITED` 429 with `Retry-After`; anything else is a generic 500.
   Services validate with Zod. APIs reject unknown query parameters (400);
@@ -373,18 +374,18 @@ Entries marked _provisional_ await the owner decision named in them.
 
 ## 5. Owner decisions (open)
 
-| ID   | Decision                                                                                                                                                                   | Needed before                                                         |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| O-1  | Approve the order/fulfillment state machine in §7                                                                                                                          | CRM-G2; CRM-J                                                         |
-| O-2  | Approve promotions v1 rules, duplicate-review policy, typed CMS blocks (S1-6)                                                                                              | S1-7, S1-9, S1-10                                                     |
-| O-3  | Retention periods: unconfirmed leads, inactive leads, contact messages, inactive customers, audit events, consent IP data, attribution (nothing auto-purges until decided) | automatic purge jobs                                                  |
-| O-4  | Privacy policy rewrite, consent wording and `policy_version` (with a lawyer); engineering uses placeholders marked `NEEDS LEGAL REVIEW`                                    | production launch of CRM-C/CRM-D                                      |
-| O-5  | Sharing customer addresses with suppliers (policy disclosure, supplier agreements)                                                                                         | production use of dropship forwarding                                 |
-| O-6  | Transactional/marketing email provider (`PROJECT_PLAN.md` §18)                                                                                                             | production double opt-in; CRM-H campaign export                       |
-| O-7  | Designated privacy contact / DPO and monitored privacy mailbox                                                                                                             | production launch                                                     |
-| O-8  | Admin MFA before launch                                                                                                                                                    | Phase 12 hardening                                                    |
-| O-9  | Trusted proxy / client-IP source (Phase 13 topology); until decided, IP buckets are skipped                                                                                | IP-based rate limiting; production launch of public capture endpoints |
-| O-10 | Whether erasure may proceed for valid orders stuck undelivered (e.g. after a fixed number of days), keeping the order as an accounting record                              | CRM-J                                                                 |
+| ID   | Decision                                                                                                                                                                   | Needed before                                                                                    |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| O-1  | Approve the order/fulfillment state machine in §7                                                                                                                          | CRM-G2; CRM-J                                                                                    |
+| O-2  | Approve promotions v1 rules, duplicate-review policy, typed CMS blocks (S1-6)                                                                                              | S1-7, S1-9, S1-10                                                                                |
+| O-3  | Retention periods: unconfirmed leads, inactive leads, contact messages, inactive customers, audit events, consent IP data, attribution (nothing auto-purges until decided) | automatic purge jobs                                                                             |
+| O-4  | Privacy policy rewrite, consent wording and `policy_version` (with a lawyer); engineering uses placeholders marked `NEEDS LEGAL REVIEW`                                    | production launch of CRM-C/CRM-D                                                                 |
+| O-5  | Sharing customer addresses with suppliers (policy disclosure, supplier agreements)                                                                                         | production use of dropship forwarding                                                            |
+| O-6  | Transactional/marketing email provider (`PROJECT_PLAN.md` §18)                                                                                                             | production double opt-in; CRM-H campaign export                                                  |
+| O-7  | Designated privacy contact / DPO and monitored privacy mailbox                                                                                                             | production launch                                                                                |
+| O-8  | Admin MFA before launch                                                                                                                                                    | Phase 12 hardening                                                                               |
+| O-9  | Trusted proxy / client-IP source and the canonical public origin that `assertSameOrigin` compares against (Phase 13 topology); until decided, IP buckets are skipped       | IP-based rate limiting; production launch of public capture endpoints; any production deployment |
+| O-10 | Whether erasure may proceed for valid orders stuck undelivered (e.g. after a fixed number of days), keeping the order as an accounting record                              | CRM-J                                                                                            |
 
 An O-item is closed only by a reviewed docs change, merged by the owner, that
 records the decision in §4 and removes the item from this table. Steps gated
@@ -477,9 +478,16 @@ tables carry only `created_at` or `occurred_at` · enums are text with
   `col ILIKE '%' || escapeLike(q) || '%' ESCAPE '\'` over an allowlisted column
   set. Response `{items, page, pageSize, total, totalPages}`. One parser serves
   page `searchParams` and GET APIs.
+- **Date filters** use the D-22 reporting day: a date-only `from` is 00:00
+  Asia/Manila; a date-only `to` includes that whole Manila day and is returned
+  as an exclusive bound (00:00 Manila of the next day); datetimes with `Z` or
+  an offset are taken as given. Queries use `col >= from AND col < to`
+  (`dateRangeCondition`); a resolved range must satisfy `from < to`.
 - **Keyset lists** (timelines, audit): `cursor` = base64url `{t, id}`, `limit`
   1–100 (=50), order `(occurred_at DESC, id DESC)`, response
-  `{items, nextCursor}`.
+  `{items, nextCursor}`. Keyset timestamp columns use millisecond precision
+  (`timestamp({ withTimezone: true, precision: 3 })`) so a `Date` cursor
+  round-trips exactly and no row at a page boundary is skipped.
 
 ### 6.6 Transactions and idempotency
 
@@ -555,7 +563,12 @@ Agents: `nomi-commerce-backend` → `nomi-frontend` → `nomi-qa` →
 - Page guards: every existing admin page calls `requireAdminPage` (D-05);
   `AUTH.md` protected-surface notes updated.
 - shadcn primitives still missing after S1-1 (table, select, textarea, label,
-  dialog) with exact-pinned dependencies.
+  dialog). Select and label are styled native elements and dialog reuses
+  `@radix-ui/react-dialog`, so F1 adds no dependency.
+- D-14 retrofit: every existing state-changing route under `src/app/api/`
+  (admin, cart, checkout, account; not webhooks or the Better Auth handler)
+  calls `assertSameOrigin` first, and body-reading routes call
+  `assertJsonContentType`.
 - Tests: list-query parser and `escapeLike`, valid-order predicate, a static
   test that every `src/app/admin/**/page.tsx` calls `requireAdminPage`,
   customer denied on admin pages and APIs.
@@ -1348,3 +1361,5 @@ withdraw.
   shipments.
 - Automatic retention purges (needs O-3).
 - Admin store settings (rebuilt later with route handlers and `requireAdmin`).
+- Moving the guest-cart merge out of `GET /api/cart` (a state change on a
+  GET, outside D-14) to login or a POST; candidate for S1-3.

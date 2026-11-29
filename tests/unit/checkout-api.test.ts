@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/checkout/route";
+import { mutationRequest } from "../support/http";
 
 const { cookieGetMock, cookieSetMock, createOrderFromCartMock } = vi.hoisted(() => ({
   cookieGetMock: vi.fn(() => ({ value: "sess_123" })),
@@ -43,6 +44,7 @@ vi.mock("@/checkout/mock-payment", () => ({
 
 describe("Checkout API route error handling", () => {
   beforeEach(() => {
+    createOrderFromCartMock.mockReset();
     vi.clearAllMocks();
     cookieGetMock.mockReturnValue({ value: "sess_123" });
   });
@@ -52,21 +54,14 @@ describe("Checkout API route error handling", () => {
   });
 
   it("POST /api/checkout returns 400 on malformed JSON", async () => {
-    const res = await POST(
-      new Request("http://localhost", { method: "POST", body: "invalid json" }),
-    );
+    const res = await POST(mutationRequest("POST", { body: "invalid json" }));
     expect(res.status).toBe(400);
     const data = await res.json();
     expect(data.error).toBe("Invalid JSON");
   });
 
   it("POST /api/checkout returns 400 on missing email", async () => {
-    const res = await POST(
-      new Request("http://localhost", {
-        method: "POST",
-        body: JSON.stringify({ idempotencyKey: "ik_123" }),
-      }),
-    );
+    const res = await POST(mutationRequest("POST", { body: { idempotencyKey: "ik_123" } }));
     expect(res.status).toBe(400);
     const data = await res.json();
     expect(data.error).toBe("Invalid input");
@@ -74,10 +69,7 @@ describe("Checkout API route error handling", () => {
 
   it("POST /api/checkout returns 400 on invalid email", async () => {
     const res = await POST(
-      new Request("http://localhost", {
-        method: "POST",
-        body: JSON.stringify({ email: "not-an-email", idempotencyKey: "ik_123" }),
-      }),
+      mutationRequest("POST", { body: { email: "not-an-email", idempotencyKey: "ik_123" } }),
     );
     expect(res.status).toBe(400);
     const data = await res.json();
@@ -108,12 +100,9 @@ describe("Checkout API route error handling", () => {
     });
 
     const response = await POST(
-      new Request("http://localhost/api/checkout", {
-        method: "POST",
-        body: JSON.stringify({
-          email: "guest@example.com",
-          idempotencyKey: "guest-cookie-attempt",
-        }),
+      mutationRequest("POST", {
+        url: "http://localhost/api/checkout",
+        body: { email: "guest@example.com", idempotencyKey: "guest-cookie-attempt" },
       }),
     );
 

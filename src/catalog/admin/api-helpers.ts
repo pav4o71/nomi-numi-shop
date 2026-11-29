@@ -6,8 +6,8 @@
  * Individual admin route files stay thin by delegating to these helpers.
  */
 
-import { authorizationErrorResponse } from "@/auth/http";
 import { type CatalogErrorCode, isCatalogError } from "@/catalog/errors";
+import { routeErrorResponse } from "@/lib/http";
 
 /** Map CatalogError codes to HTTP status codes. */
 const CATALOG_ERROR_STATUS: Record<CatalogErrorCode, number> = {
@@ -31,16 +31,11 @@ export function catalogErrorResponse(error: unknown): Response | null {
 }
 
 /**
- * Unified admin catalog route error handler.
- * Checks authorization errors first, then catalog domain errors.
- * Unknown errors are re-thrown (Next.js will produce 500).
+ * Unified admin catalog route error handler: authorization, ApiError, then
+ * catalog domain errors. Unknown errors are re-thrown (Next.js will produce 500).
  */
 export function adminCatalogErrorResponse(error: unknown): Response {
-  const authResp = authorizationErrorResponse(error);
-  if (authResp) return authResp;
-  const catalogResp = catalogErrorResponse(error);
-  if (catalogResp) return catalogResp;
-  throw error;
+  return routeErrorResponse(error, catalogErrorResponse);
 }
 
 /**

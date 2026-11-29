@@ -6,6 +6,7 @@ import { adminCatalogErrorResponse, parseJsonBody } from "@/catalog/admin";
 import { CatalogService } from "@/catalog/service";
 import { DrizzleCatalogRepository } from "@/catalog/repository";
 import { getRuntimeDb } from "@/db/runtime";
+import { assertJsonContentType, assertSameOrigin } from "@/lib/http";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -29,6 +30,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     const session = await requireAdmin(await headers());
     const { id } = await params;
 

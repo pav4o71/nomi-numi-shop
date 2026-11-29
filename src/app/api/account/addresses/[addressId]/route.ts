@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { requireCustomer } from "@/auth/authorization";
 import { authorizationErrorResponse } from "@/auth/http";
+import { apiErrorResponse, assertJsonContentType, assertSameOrigin } from "@/lib/http";
 import { type CustomerDb } from "@/customer/db";
 import { isCustomerError } from "@/customer/errors";
 import { DrizzleCustomerRepository } from "@/customer/repository";
@@ -30,6 +31,8 @@ function getCustomerService() {
 function customerErrorResponse(error: unknown) {
   const authResponse = authorizationErrorResponse(error);
   if (authResponse) return authResponse;
+  const apiResponse = apiErrorResponse(error);
+  if (apiResponse) return apiResponse;
   if (isCustomerError(error)) {
     return NextResponse.json(
       { error: error.message },
@@ -45,6 +48,8 @@ export async function PATCH(
   { params }: { params: Promise<{ addressId: string }> },
 ) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     const principal = await requireCustomer(await headers());
     let body: unknown;
     try {
@@ -72,10 +77,11 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ addressId: string }> },
 ) {
   try {
+    assertSameOrigin(request);
     const principal = await requireCustomer(await headers());
     const { addressId } = await params;
     await getCustomerService().deleteAddress(principal.userId, addressId);

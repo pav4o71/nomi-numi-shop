@@ -3,10 +3,11 @@
  * Domain rules / validation / lifecycle live in CatalogService.
  */
 
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import type { CatalogDb, CatalogExecutor, CatalogTx } from "@/catalog/db";
 import { createCatalogId } from "@/catalog/ids";
+import { ilikeContains } from "@/lib/list-query";
 import type { CatalogMoney } from "@/catalog/money";
 import type { OptionSelection } from "@/catalog/option-combination";
 import { conflict } from "@/catalog/errors";
@@ -702,7 +703,7 @@ export class DrizzleCatalogRepository {
     return executor
       .select()
       .from(categories)
-      .where(ilike(categories.name, `%${query}%`))
+      .where(ilikeContains(categories.name, query))
       .orderBy(asc(categories.position), asc(categories.name))
       .limit(limit);
   }
@@ -740,7 +741,7 @@ export class DrizzleCatalogRepository {
     return executor
       .select()
       .from(collections)
-      .where(ilike(collections.name, `%${query}%`))
+      .where(ilikeContains(collections.name, query))
       .orderBy(asc(collections.position), asc(collections.name))
       .limit(limit);
   }

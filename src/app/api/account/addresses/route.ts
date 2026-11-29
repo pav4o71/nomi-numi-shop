@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { requireCustomer } from "@/auth/authorization";
 import { authorizationErrorResponse } from "@/auth/http";
+import { apiErrorResponse, assertJsonContentType, assertSameOrigin } from "@/lib/http";
 import { CustomerService } from "@/customer/service";
 import { DrizzleCustomerRepository } from "@/customer/repository";
 import { getRuntimeDb } from "@/db/runtime";
@@ -38,6 +39,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    assertSameOrigin(request);
+    assertJsonContentType(request);
     const principal = await requireCustomer(await headers());
 
     let body;
@@ -62,6 +65,8 @@ export async function POST(request: Request) {
   } catch (error: unknown) {
     const authResponse = authorizationErrorResponse(error);
     if (authResponse) return authResponse;
+    const apiResponse = apiErrorResponse(error);
+    if (apiResponse) return apiResponse;
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
