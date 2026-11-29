@@ -45,6 +45,11 @@ describe("Badge", () => {
     expect(screen.getByText("New")).toBeTruthy();
   });
 
+  it("renders a span element (inline content, valid inside p/button)", () => {
+    render(<Badge>Inline</Badge>);
+    expect(screen.getByText("Inline").tagName).toBe("SPAN");
+  });
+
   it("applies a distinct class set per variant", () => {
     const variants = ["default", "secondary", "destructive", "outline", "brown"] as const;
     const classes = variants.map((variant) => {
@@ -121,6 +126,13 @@ describe("Skeleton", () => {
     expect(el.classList.contains("h-4")).toBe(true);
     expect(el.classList.contains("bg-muted")).toBe(true);
   });
+
+  it("keeps the pulse behind motion-safe (reduced-motion guard)", () => {
+    const { container } = render(<Skeleton />);
+    const cls = (container.firstElementChild as HTMLElement).classList;
+    expect(cls.contains("motion-safe:animate-pulse")).toBe(true);
+    expect(cls.contains("animate-pulse")).toBe(false);
+  });
 });
 
 function SheetFixture({ side }: { side?: "top" | "right" | "bottom" | "left" }) {
@@ -160,6 +172,53 @@ describe("Sheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("returns focus to the trigger after closing with the Close button", async () => {
+    const user = userEvent.setup();
+    render(<SheetFixture />);
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    await user.click(trigger);
+    await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("returns focus to the trigger after closing with Escape", async () => {
+    const user = userEvent.setup();
+    render(<SheetFixture />);
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    await user.click(trigger);
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("gives the Close button a 44px touch target (size-11)", async () => {
+    const user = userEvent.setup();
+    render(<SheetFixture />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    await screen.findByRole("dialog");
+    expect(screen.getByRole("button", { name: "Close" }).classList.contains("size-11")).toBe(true);
+  });
+
+  it("gates overlay and content motion behind motion-safe", async () => {
+    const user = userEvent.setup();
+    render(<SheetFixture />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    const dialog = await screen.findByRole("dialog");
+    const motion = (el: Element) =>
+      Array.from(el.classList).filter((c) => /transition|duration|ease|starting:/.test(c));
+    const contentMotion = motion(dialog);
+    expect(contentMotion.length).toBeGreaterThan(0);
+    expect(contentMotion.every((c) => c.startsWith("motion-safe:"))).toBe(true);
+    const overlay = document.querySelector("[data-state='open'].fixed.inset-0");
+    expect(overlay).not.toBeNull();
+    const overlayMotion = motion(overlay!);
+    expect(overlayMotion.length).toBeGreaterThan(0);
+    expect(overlayMotion.every((c) => c.startsWith("motion-safe:"))).toBe(true);
+  });
+
   it("closes on Escape", async () => {
     const user = userEvent.setup();
     render(<SheetFixture />);
@@ -195,5 +254,14 @@ describe("Toaster", () => {
     render(<Toaster />);
     toast("Saved to wishlist");
     expect(await screen.findByText("Saved to wishlist")).toBeTruthy();
+  });
+
+  it("exposes themed CSS variables and renders error toasts with data-type=error", async () => {
+    render(<Toaster />);
+    toast.error("Payment failed");
+    const msg = await screen.findByText("Payment failed");
+    expect(msg.closest("[data-sonner-toast]")?.getAttribute("data-type")).toBe("error");
+    const list = document.querySelector("[data-sonner-toaster]") as HTMLElement;
+    expect(list.style.getPropertyValue("--normal-bg")).toBe("var(--surface)");
   });
 });
