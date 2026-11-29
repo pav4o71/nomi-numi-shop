@@ -14,7 +14,12 @@
  * would also bypass any future append-only row trigger.
  *
  * Safety: refuses (throws) before any write unless the client targets the
- * owned TEST database (127.0.0.1:55433 / nomi_numi_shop_test, never 5433).
+ * owned TEST database (127.0.0.1:55433 / nomi_numi_shop_test, never 5433),
+ * connects over TCP (postgres.js ignores host/port when `path` or `socket` is
+ * set, so either one is refused), and the server reports the TEST database and
+ * the validated TEST user. Note `loadValidatedCredentials` calls
+ * `process.exit(1)` on a bad credential file instead of throwing; that is the
+ * script's behaviour and is not changed here.
  */
 
 import type postgres from "postgres";
@@ -88,7 +93,13 @@ export const TEST_DB_TARGET = Object.freeze({
   database: "nomi_numi_shop_test",
 });
 
-export type TestDbTarget = { host?: unknown; port?: unknown; database?: unknown };
+export type TestDbTarget = {
+  host?: unknown;
+  port?: unknown;
+  database?: unknown;
+  path?: unknown;
+  socket?: unknown;
+};
 
 function single(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -102,6 +113,18 @@ function single(value: unknown): unknown {
 
 /** Pure guard. Throws unless `target` is the owned TEST database endpoint. */
 export function assertTestDatabaseTarget(target: TestDbTarget): void {
+  // postgres.js connects via path/socket and then ignores host and port.
+  // Real TCP defaults are `path: false` and `socket: undefined`; only a real
+  // value (non-empty string path, function/object socket) is refused.
+  if (typeof target.path === "string" && target.path !== "") {
+    throw new Error("Refusing cleanup: unix socket path connections are not allowed");
+  }
+  if (
+    typeof target.socket === "function" ||
+    (typeof target.socket === "object" && target.socket !== null)
+  ) {
+    throw new Error("Refusing cleanup: custom socket connections are not allowed");
+  }
   const host = single(target.host);
   const port = Number(single(target.port));
   const database = target.database;
@@ -157,9 +180,14 @@ export async function resetTestDatabase(
   }
 
   // 3. Server-side identity.
-  const identity = await client.unsafe("SELECT current_database() AS database_name");
+  const identity = await client.unsafe(
+    "SELECT current_database() AS database_name, current_user AS database_user",
+  );
   if (identity[0]?.database_name !== TEST_DB_TARGET.database) {
     throw new Error("Refusing cleanup: server database is not the TEST database");
+  }
+  if (identity[0]?.database_user !== credentials.user) {
+    throw new Error("Refusing cleanup: server user is not the TEST user");
   }
 
   const tables = testDbTablesToReset(includeAuth);

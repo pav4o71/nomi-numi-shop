@@ -47,6 +47,16 @@ export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type PaymentEventRow = typeof paymentEvents.$inferSelect;
 
+/** Live storefront default (src/app/api/checkout/route.ts). PHP stays selectable. */
+const DEFAULT_CURRENCY: FactoryCurrency = "USD";
+
+/** Same 30-day TTL as src/cart/repository.ts createCart. */
+function thirtyDaysFromNow(): Date {
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + 30);
+  return expiresAt;
+}
+
 function uniqueToken(): string {
   return randomUUID();
 }
@@ -167,8 +177,8 @@ async function insertCart(
       id: createId("crt"),
       customerId: "customerId" in owner ? owner.customerId : null,
       sessionId: "sessionId" in owner ? owner.sessionId : null,
-      currency: overrides.currency ?? "PHP",
-      expiresAt: overrides.expiresAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      currency: overrides.currency ?? DEFAULT_CURRENCY,
+      expiresAt: overrides.expiresAt ?? thirtyDaysFromNow(),
     })
     .returning();
 
@@ -216,12 +226,18 @@ export type OrderOverrides = {
   taxAmount?: number;
   /** Persist a payment_events row for paid/failed/refunded. Default true. */
   paymentEvent?: boolean;
+  /** Allow a zero-item, zero-total order. Checkout never produces one. Default false. */
+  allowEmptyItems?: boolean;
   createdAt?: Date;
   idempotencyKey?: string;
   idempotencyScope?: string;
 };
 
-/** Default statuses per docs/CHECKOUT.md section 7 (refunded is a factory convention). */
+/**
+ * Default statuses per docs/CHECKOUT.md section 7. The `refunded` mapping is a
+ * PLACEHOLDER: refund rules do not exist yet (COMMERCE_RULES section 15), so
+ * override it freely and revisit when they are designed.
+ */
 export const ORDER_STATE_BY_PAYMENT: Record<
   FactoryPaymentStatus,
   {
@@ -246,7 +262,18 @@ export type CreatedOrder = {
 /**
  * Order with snapshot items and consistent totals:
  * subtotal = sum(unit_price * quantity), total = subtotal + shipping + tax.
- * Atomic: a rejected item or event row leaves no order behind.
+ * Atomic: a rejected item or event row leaves no order behind. Currency
+ * defaults to USD (live default); an empty `items` list is rejected unless
+ * `allowEmptyItems` is set.
+ *
+ * Does NOT reproduce everything checkout writes:
+ * - no `inventory_reservations` and no inventory ledger movements;
+ * - no `guest_order_access_capabilities` row for guest orders.
+ * So `processPaymentWebhook` on a factory pending order fails (no reservations
+ * to commit); use `CheckoutService` for payment/reservation flows.
+ * - the request fingerprint is shape-compatible with checkout's, not
+ *   byte-identical.
+ *
  * Idempotency scope/key/fingerprint are unique per call (guest orders use a
  * `session:` scope, customer orders a `customer:` scope, like checkout).
  */
@@ -258,7 +285,7 @@ export async function createTestOrder(
 }
 
 async function insertOrder(db: FactoryExecutor, overrides: OrderOverrides): Promise<CreatedOrder> {
-  const currency = overrides.currency ?? "PHP";
+  const currency = overrides.currency ?? DEFAULT_CURRENCY;
   const paymentStatus = overrides.paymentStatus ?? "pending";
   const state = ORDER_STATE_BY_PAYMENT[paymentStatus];
   const customerId = overrides.customerId ?? null;
@@ -266,6 +293,9 @@ async function insertOrder(db: FactoryExecutor, overrides: OrderOverrides): Prom
   const orderId = createId("ord");
 
   const specs: OrderItemSpec[] = overrides.items ?? [{}];
+  if (specs.length === 0 && !overrides.allowEmptyItems) {
+    throw new Error("createTestOrder: empty items rejected (pass allowEmptyItems: true to opt in)");
+  }
   const itemRows = specs.map((spec, index) => {
     const unitPrice = spec.unitPrice ?? DEFAULT_UNIT_PRICE[currency];
     const quantity = spec.quantity ?? 2;
@@ -321,7 +351,9 @@ async function insertOrder(db: FactoryExecutor, overrides: OrderOverrides): Prom
     })
     .returning();
 
-  const items = await db.insert(orderItems).values(itemRows).returning();
+  // drizzle rejects values([]); an opted-in empty order simply has no item rows.
+  const items =
+    itemRows.length === 0 ? [] : await db.insert(orderItems).values(itemRows).returning();
 
   const eventStatus =
     paymentStatus === "failed" ? "failed" : paymentStatus === "pending" ? null : "paid";

@@ -4,6 +4,8 @@
  * predicate against real Postgres. Excluded from portable `pnpm test:ci`.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { alias } from "drizzle-orm/pg-core";
 import { eq } from "drizzle-orm";
@@ -161,8 +163,10 @@ describe("CRM F2 test-support foundation against TEST database", () => {
       const guest = await createTestCart(db, { items: [{ variantId: variant.id, quantity: 3 }] });
       expect(guest.cart.customerId).toBeNull();
       expect(guest.cart.sessionId).toMatch(/^sess-/);
-      expect(guest.cart.currency).toBe("PHP");
-      expect(guest.cart.expiresAt.getTime()).toBeGreaterThan(Date.now());
+      expect(guest.cart.currency).toBe("USD"); // live default
+      const days = (guest.cart.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+      expect(days).toBeGreaterThan(29.9); // 30-day TTL like CartRepository
+      expect(days).toBeLessThan(30.1);
       expect(guest.items).toHaveLength(1);
       expect(guest.items[0]).toMatchObject({ variantId: variant.id, quantity: 3 });
 
@@ -253,19 +257,41 @@ describe("CRM F2 test-support foundation against TEST database", () => {
       }
     }
 
-    it("matches checkout defaults per docs/CHECKOUT.md section 7", () => {
+    it("derives factory state defaults from the schema and docs/CHECKOUT.md section 7", () => {
+      // Pending state: the schema column defaults are what checkout relies on.
       expect(ORDER_STATE_BY_PAYMENT.pending).toEqual({
-        orderStatus: "pending",
-        fulfillmentStatus: "unfulfilled",
+        orderStatus: orders.orderStatus.default,
+        fulfillmentStatus: orders.fulfillmentStatus.default,
       });
-      expect(ORDER_STATE_BY_PAYMENT.paid).toEqual({
-        orderStatus: "confirmed",
-        fulfillmentStatus: "unfulfilled",
-      });
-      expect(ORDER_STATE_BY_PAYMENT.failed).toEqual({
-        orderStatus: "cancelled",
-        fulfillmentStatus: "cancelled",
-      });
+      expect(orders.paymentStatus.default).toBe("pending");
+
+      // Terminal transitions: parsed from the documented lifecycle list.
+      const doc = readFileSync(path.join(EXPECTED_ROOT, "docs/CHECKOUT.md"), "utf8");
+      const documented: Record<string, { orderStatus: string; fulfillmentStatus: string }> = {};
+      const pattern =
+        /^- (created|paid|failed): order `(\w+)`, payment `(\w+)`, fulfillment `(\w+)`/gm;
+      for (const match of doc.matchAll(pattern)) {
+        documented[match[3]!] = { orderStatus: match[2]!, fulfillmentStatus: match[4]! };
+      }
+      expect(Object.keys(documented).sort()).toEqual(["failed", "paid", "pending"]);
+      for (const status of ["pending", "paid", "failed"] as const) {
+        expect(ORDER_STATE_BY_PAYMENT[status]).toEqual(documented[status]);
+      }
+    });
+
+    it("rejects an empty items list unless explicitly allowed", async () => {
+      await expect(createTestOrder(db, { items: [] })).rejects.toThrow(/empty items/);
+      expect(await countRows("orders")).toBe(0);
+
+      const { order, items } = await createTestOrder(db, { items: [], allowEmptyItems: true });
+      expect(items).toEqual([]);
+      expect(order).toMatchObject({ subtotalAmount: 0, totalAmount: 0 });
+    });
+
+    it("defaults orders and carts to USD while keeping PHP selectable", async () => {
+      expect((await createPendingOrder(db)).order.currency).toBe("USD");
+      expect((await createPendingOrder(db, { currency: "PHP" })).order.currency).toBe("PHP");
+      expect((await createTestCart(db)).cart.currency).toBe("USD");
     });
 
     it("gives every order a unique idempotency scope/key and a fingerprint", async () => {
@@ -347,12 +373,22 @@ describe("CRM F2 test-support foundation against TEST database", () => {
         await createFailedOrder(db),
         await createRefundedOrder(db),
         await createCancelledOrder(db),
+        // Refunded but otherwise still confirmed/unfulfilled: excluded by payment_status alone.
+        await createRefundedOrder(db, {
+          orderStatus: "confirmed",
+          fulfillmentStatus: "unfulfilled",
+        }),
         await createPendingOrder(db, { currency: "USD" }),
         await createFailedOrder(db, { currency: "USD" }),
       ];
       expect(invalid[3]!.order).toMatchObject({
         paymentStatus: "paid",
         orderStatus: "cancelled",
+      });
+      expect(invalid[4]!.order).toMatchObject({
+        paymentStatus: "refunded",
+        orderStatus: "confirmed",
+        fulfillmentStatus: "unfulfilled",
       });
 
       const validIds = [paidPhp, paidUsd, completed].map((entry) => entry.order.id).sort();
@@ -369,7 +405,7 @@ describe("CRM F2 test-support foundation against TEST database", () => {
 
       const selectedIds = new Set(selected.map((row) => row.id));
       for (const entry of invalid) expect(selectedIds.has(entry.order.id)).toBe(false);
-      expect(await countRows("orders")).toBe(9);
+      expect(await countRows("orders")).toBe(10);
     });
   });
 
@@ -486,8 +522,11 @@ describe("CRM F2 test-support foundation against TEST database", () => {
       function fakeClient(
         options: Record<string, unknown>,
         serverDatabase = "nomi_numi_shop_test",
+        serverUser: string = credentials.user,
       ) {
-        const unsafe = vi.fn().mockResolvedValue([{ database_name: serverDatabase }]);
+        const unsafe = vi
+          .fn()
+          .mockResolvedValue([{ database_name: serverDatabase, database_user: serverUser }]);
         const begin = vi.fn();
         const client = { options, unsafe, begin } as unknown as postgres.Sql;
         return { client, unsafe, begin };
@@ -497,6 +536,8 @@ describe("CRM F2 test-support foundation against TEST database", () => {
         port: [55433],
         database: "nomi_numi_shop_test",
         user: credentials.user,
+        path: false, // real postgres.js TCP defaults
+        socket: undefined,
       };
 
       it.each([
@@ -505,6 +546,8 @@ describe("CRM F2 test-support foundation against TEST database", () => {
         ["DEV database", { ...testOptions, database: "nomi_numi_shop_dev" }],
         ["unknown database", { ...testOptions, database: "postgres" }],
         ["non-loopback host", { ...testOptions, host: ["db.internal"] }],
+        ["unix socket path", { ...testOptions, path: "/var/run/postgresql" }],
+        ["custom socket", { ...testOptions, socket: () => undefined }],
       ])("%s", async (_label, options) => {
         const { client, unsafe, begin } = fakeClient(options);
         await expect(resetTestDatabase(client)).rejects.toThrow(/Refusing cleanup/);
@@ -516,6 +559,17 @@ describe("CRM F2 test-support foundation against TEST database", () => {
         const { client, unsafe, begin } = fakeClient({ ...testOptions, user: "postgres" });
         await expect(resetTestDatabase(client)).rejects.toThrow(/Refusing cleanup/);
         expect(unsafe).not.toHaveBeenCalled();
+        expect(begin).not.toHaveBeenCalled();
+      });
+
+      it("a server that reports a different current_user", async () => {
+        const { client, unsafe, begin } = fakeClient(
+          testOptions,
+          "nomi_numi_shop_test",
+          "postgres",
+        );
+        await expect(resetTestDatabase(client)).rejects.toThrow(/Refusing cleanup/);
+        expect(unsafe).toHaveBeenCalledTimes(1); // identity probe only, a read
         expect(begin).not.toHaveBeenCalled();
       });
 

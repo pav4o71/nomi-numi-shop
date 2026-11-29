@@ -1,5 +1,6 @@
 import { getTableName, is } from "drizzle-orm";
 import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
+import postgres from "postgres";
 import { describe, expect, it } from "vitest";
 
 import * as schema from "@/db/schema";
@@ -77,6 +78,46 @@ describe("TEST target guard (pure)", () => {
     expect(() => assertTestDatabaseTarget({ ...TEST_DB_TARGET })).not.toThrow();
   });
 
+  it("accepts the real postgres.js TCP defaults (path false, socket undefined)", () => {
+    expect(() =>
+      assertTestDatabaseTarget({ ...TEST_DB_TARGET, path: false, socket: undefined }),
+    ).not.toThrow();
+    expect(() =>
+      assertTestDatabaseTarget({ ...TEST_DB_TARGET, path: "", socket: null }),
+    ).not.toThrow();
+  });
+
+  it("accepts options of a real (lazy, never connected) postgres.js TCP client", async () => {
+    const client = postgres({
+      host: TEST_DB_TARGET.host,
+      port: TEST_DB_TARGET.port,
+      database: TEST_DB_TARGET.database,
+      username: "nomi_numi_test",
+      password: "unused",
+      max: 1,
+    });
+    try {
+      expect(client.options.path).toBe(false);
+      expect(() => assertTestDatabaseTarget(client.options)).not.toThrow();
+    } finally {
+      await client.end({ timeout: 1 });
+    }
+  });
+
+  it("refuses a real postgres.js client configured with a unix socket host", async () => {
+    const client = postgres({
+      host: "/var/run/postgresql",
+      port: TEST_DB_TARGET.port,
+      database: TEST_DB_TARGET.database,
+      max: 1,
+    });
+    try {
+      expect(() => assertTestDatabaseTarget(client.options)).toThrow(/Refusing cleanup/);
+    } finally {
+      await client.end({ timeout: 1 });
+    }
+  });
+
   it.each([
     ["protected port 5433", { ...TEST_DB_TARGET, port: 5433 }],
     ["DEV port", { ...TEST_DB_TARGET, port: 55432 }],
@@ -84,6 +125,8 @@ describe("TEST target guard (pure)", () => {
     ["unknown database", { ...TEST_DB_TARGET, database: "postgres" }],
     ["remote host", { ...TEST_DB_TARGET, host: "db.example.com" }],
     ["missing port", { host: TEST_DB_TARGET.host, database: TEST_DB_TARGET.database }],
+    ["unix socket path", { ...TEST_DB_TARGET, path: "/var/run/postgresql" }],
+    ["custom socket", { ...TEST_DB_TARGET, socket: () => undefined }],
     ["multi-host", { ...TEST_DB_TARGET, host: ["127.0.0.1", "10.0.0.1"] }],
   ])("refuses %s", (_label, target) => {
     expect(() => assertTestDatabaseTarget(target)).toThrow(/Refusing cleanup/);

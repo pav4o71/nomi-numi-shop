@@ -95,12 +95,25 @@ Run the available test commands:
   The reset refuses any target other than
   `127.0.0.1:55433/nomi_numi_shop_test` before writing. Auth tables are
   reset only with `includeAuth: true`; the default removes factory users
-  (`@nomi-numi.test`) only. Every `*-local` suite and the E2E global setup
-  use it. **Each schema step appends its new tables to this list in
-  foreign-key order**; `test-support-cleanup.test.ts` fails CI otherwise.
+  (`@nomi-numi.test`) only. The E2E global setup and every `*-local` suite
+  that resets tables use it. **Each schema step appends its new tables to
+  this list in foreign-key order**; `test-support-cleanup.test.ts` fails CI
+  otherwise.
+- Scoped exceptions (a full reset would destroy the state they test):
+  `auth-first-admin-bootstrap-local` deletes only admin users to reach
+  "zero admins"; `catalog-search-local` and `list-query-local` delete only
+  rows with their own slug prefix; `customer-service-local` deletes only its
+  own customers' rows and creates fixtures once; and
+  `inventory-ledger-backfill-local` writes only to a temporary table. A new
+  local suite uses the shared reset unless it is added to this list with a
+  reason (`docs/CRM.md` §8.2).
 - `tests/support/commerce-factories.ts` creates verified customer/admin
-  users, addresses, carts and orders (PHP/USD, every payment state, with
-  items and payment events) that satisfy the real constraints.
+  users, addresses, carts and orders (USD by default, PHP selectable; every
+  payment state, with items and payment events) that satisfy the real
+  constraints. Factory orders have no inventory reservations, ledger
+  movements or guest access capabilities, so payment-webhook flows must go
+  through `CheckoutService`; refunded orders use a placeholder status
+  mapping until refund rules exist.
 - `tests/support/catalog-factories.ts` and `catalog-builders.ts` create
   catalog data; `tests/support/http.ts` builds same-origin mutation requests.
 
@@ -251,7 +264,9 @@ Playwright starts the application through `pnpm dev:e2e` on
 listening on port 3101. Local E2E overrides
 `BETTER_AUTH_URL=http://127.0.0.1:3101` and `DATABASE_URL` for the owned
 TEST database (`55433` / `nomi_numi_shop_test`). The guarded global setup
-verifies that identity, clears only commerce/catalog TEST rows, installs
+verifies that identity, clears TEST rows through the shared reset
+(commerce, catalog, customer addresses, wishlists and factory users; not
+other auth rows), installs
 deterministic catalog fixtures, and stocks variants through the inventory
 ledger service. It never mutates DEV.
 
