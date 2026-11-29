@@ -242,11 +242,16 @@ export function dateRangeFilters() {
 
 export type DateRange = { from?: Date; to?: Date };
 
-/** `column >= from AND column < to` for whichever bounds are present; undefined when neither. */
+/**
+ * `column >= from AND column < to` for whichever bounds are present; undefined when neither.
+ * Bounds are bound as ISO text with an explicit `::timestamptz` cast: drizzle's postgres-js
+ * driver passes Dates through unserialised, which postgres.js cannot encode. Columns of type
+ * `timestamp` (no time zone) compare correctly only when the session TimeZone is UTC (D-22).
+ */
 export function dateRangeCondition(column: SQLWrapper, range: DateRange): SQL | undefined {
   const parts: SQL[] = [];
-  if (range.from) parts.push(sql`${column} >= ${range.from}`);
-  if (range.to) parts.push(sql`${column} < ${range.to}`);
+  if (range.from) parts.push(sql`${column} >= ${range.from.toISOString()}::timestamptz`);
+  if (range.to) parts.push(sql`${column} < ${range.to.toISOString()}::timestamptz`);
   return parts.length === 0 ? undefined : (and(...parts) as SQL);
 }
 
@@ -501,7 +506,8 @@ export function decodeCursor(value: string): Cursor {
   }
   const parsed = cursorPayloadSchema.safeParse(json);
   if (!parsed.success) throw invalidCursor();
-  return { t: parsed.data.t, id: parsed.data.id };
+  // Normalise to UTC `Z` with millisecond precision; the bounds check already ran on the instant.
+  return { t: new Date(parsed.data.t).toISOString(), id: parsed.data.id };
 }
 
 export type KeysetListConfig<F extends FilterShape> = {

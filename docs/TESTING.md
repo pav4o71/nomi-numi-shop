@@ -66,6 +66,8 @@ Run the available test commands:
 - `catalog-public-local.test.ts` — TEST DB public reads
 - `catalog-search-local.test.ts` — TEST DB escaped `ILIKE` admin search
   (`%`, `_`, `\` match literally)
+- `list-query-local.test.ts` — TEST DB `dateRangeCondition` across an
+  Asia/Manila day boundary (bound ISO parameters, exclusive `to`)
 - `cart-service-local.test.ts` — TEST DB cart ownership, concurrency,
   sellability, and mutation isolation
 - `checkout-service-local.test.ts` — TEST DB order snapshots,

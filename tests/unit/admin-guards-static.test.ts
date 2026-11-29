@@ -20,8 +20,8 @@ const ROUTE_FILE = /(?:^|\/)route\.(?:ts|tsx|js|jsx)$/;
 const PAGE_LIKE_FILE = /(?:^|\/)(?:page|layout|template|default)\.(?:ts|tsx|js|jsx)$/;
 
 /**
- * D-14 exemptions, relative to `src/`. Provider webhooks authenticate themselves
- * (HMAC signature) and the Better Auth handler owns its own CSRF and origin checks.
+ * D-14 exemptions, relative to `src/`. Provider webhooks use their own authentication
+ * (shared secret / signature) and the Better Auth handler owns its own CSRF and origin checks.
  * Nothing else may be added here without a documented decision.
  */
 const D14_EXEMPT_PREFIXES = ["app/api/webhooks/", "app/api/auth/"] as const;

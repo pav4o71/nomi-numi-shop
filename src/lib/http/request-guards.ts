@@ -34,7 +34,9 @@ function requestOrigin(request: Request): string | null {
  *
  * Production deployment requirement (Phase 13 / O-9): compare against a
  * canonical public origin from configuration instead of the origin derived from
- * `request.url`, which depends on the Host header seen by the server.
+ * `request.url`. In self-hosted Next 16.4.5, `request.url` comes from the server's
+ * listen address (`--hostname` / `--port`), not the Host header, which is used only
+ * with `experimental.trustHostHeader`. Do not trust Host here.
  */
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");

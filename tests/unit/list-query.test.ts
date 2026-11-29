@@ -538,16 +538,19 @@ function rawCursor(payload: unknown): string {
 }
 
 describe("cursor encode/decode", () => {
-  it("round-trips, preserving microsecond precision text", () => {
+  it("round-trips, normalising t to UTC Z with millisecond precision", () => {
+    // Changed: decode used to return the text as encoded (microseconds kept). It now returns
+    // new Date(t).toISOString(), so ".123456Z" becomes ".123Z".
     const cursor: Cursor = { t: "2026-11-01T10:20:30.123456Z", id: "ord_abc" };
     const encoded = encodeCursor(cursor);
     expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(decodeCursor(encoded)).toEqual(cursor);
+    expect(decodeCursor(encoded)).toEqual({ t: "2026-11-01T10:20:30.123Z", id: "ord_abc" });
   });
 
-  it("accepts offset timestamps", () => {
+  it("accepts offset timestamps and returns them as UTC", () => {
+    // Changed: "+08:00" used to come back verbatim; it is now the equivalent UTC instant.
     const cursor: Cursor = { t: "2026-11-01T10:20:30+08:00", id: "x" };
-    expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
+    expect(decodeCursor(encodeCursor(cursor))).toEqual({ t: "2026-11-01T02:20:30.000Z", id: "x" });
   });
 
   it("encodes the documented base64url {t, id} payload", () => {
@@ -628,8 +631,9 @@ describe("createKeysetListQuery", () => {
   );
 
   it("decodes a valid cursor", () => {
+    // Changed: t is normalised to millisecond-precision UTC ("...00:00:00.000Z").
     expect(parser.parse({ cursor: validCursor }).cursor).toEqual({
-      t: "2026-11-01T00:00:00Z",
+      t: "2026-11-01T00:00:00.000Z",
       id: "evt_1",
     });
   });
@@ -825,20 +829,24 @@ describe("dateRangeCondition", () => {
 
   it("emits >= from AND < to with bound parameters", () => {
     const query = render({ from, to });
-    expect(query.sql).toBe('("categories"."created_at" >= $1 and "categories"."created_at" < $2)');
-    expect(query.params).toEqual([from, to]);
+    // Changed: bounds are bound as ISO strings with an explicit ::timestamptz cast. Raw Date
+    // params make postgres.js throw ERR_INVALID_ARG_TYPE (drizzle's pass-through serializers).
+    expect(query.sql).toBe(
+      '("categories"."created_at" >= $1::timestamptz and "categories"."created_at" < $2::timestamptz)',
+    );
+    expect(query.params).toEqual(["2026-10-31T16:00:00.000Z", "2026-11-01T16:00:00.000Z"]);
   });
 
   it("emits only the lower bound for a from-only range", () => {
     const query = render({ from });
-    expect(query.sql).toBe('"categories"."created_at" >= $1');
-    expect(query.params).toEqual([from]);
+    expect(query.sql).toBe('"categories"."created_at" >= $1::timestamptz');
+    expect(query.params).toEqual(["2026-10-31T16:00:00.000Z"]);
   });
 
   it("emits only an exclusive upper bound for a to-only range", () => {
     const query = render({ to });
-    expect(query.sql).toBe('"categories"."created_at" < $1');
-    expect(query.params).toEqual([to]);
+    expect(query.sql).toBe('"categories"."created_at" < $1::timestamptz');
+    expect(query.params).toEqual(["2026-11-01T16:00:00.000Z"]);
   });
 
   it("returns undefined when neither bound is present", () => {
@@ -848,6 +856,32 @@ describe("dateRangeCondition", () => {
 
   it("never inlines dates into the SQL text", () => {
     expect(render({ from, to }).sql).not.toContain("2026");
+  });
+
+  it("binds only strings ending in Z, never Date objects (postgres.js cannot serialise them)", () => {
+    for (const range of [{ from, to }, { from }, { to }]) {
+      const { params } = render(range);
+      expect(params.length).toBeGreaterThan(0);
+      for (const param of params) {
+        expect(param).not.toBeInstanceOf(Date);
+        expect(typeof param).toBe("string");
+        expect(param as string).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      }
+    }
+  });
+
+  it("casts every bound to timestamptz", () => {
+    const query = render({ from, to });
+    expect(query.sql.match(/::timestamptz/g)).toHaveLength(2);
+  });
+
+  it("binds the UTC instant for a range produced by the real parser", () => {
+    const parsed = createKeysetListQuery({ filters: dateRangeFilters() }).parse({
+      from: "2026-11-01",
+      to: "2026-11-01",
+    });
+    const query = render(parsed.filters);
+    expect(query.params).toEqual(["2026-10-31T16:00:00.000Z", "2026-11-01T16:00:00.000Z"]);
   });
 });
 
@@ -889,7 +923,8 @@ describe("bounded ISO instants (filters and cursor t)", () => {
   });
 
   it.each(accepted)("cursor t accepts %s", (_name, value) => {
-    expect(cursorWith(value)()).toEqual({ t: value, id: "a" });
+    // Changed: t is returned normalised (new Date(value).toISOString()), not verbatim.
+    expect(cursorWith(value)()).toEqual({ t: new Date(value).toISOString(), id: "a" });
   });
 
   it("rejects date-only values outside the range and impossible days", () => {
@@ -1015,5 +1050,64 @@ describe("Date cursors", () => {
       id: "e2",
     });
     expect(buildKeysetPage(rows, 3, cursorOf).nextCursor).toBeNull();
+  });
+});
+
+describe("cursor t normalisation", () => {
+  const decodeT = (t: string) => decodeCursor(rawCursor({ t, id: "a" })).t;
+
+  it("decodes an offset t to the equivalent UTC instant with Z", () => {
+    expect(decodeT("2026-11-29T12:00:00.123+08:00")).toBe("2026-11-29T04:00:00.123Z");
+    expect(decodeT("2026-11-29T12:00:00-05:00")).toBe("2026-11-29T17:00:00.000Z");
+  });
+
+  it("pads missing milliseconds and truncates extra precision", () => {
+    expect(decodeT("2026-11-29T12:00:00Z")).toBe("2026-11-29T12:00:00.000Z");
+    expect(decodeT("2026-11-29T12:00:00.1Z")).toBe("2026-11-29T12:00:00.100Z");
+    expect(decodeT("2026-11-29T12:00:00.123456Z")).toBe("2026-11-29T12:00:00.123Z");
+  });
+
+  it("always returns exactly new Date(t).toISOString()", () => {
+    for (const t of [
+      "2026-01-01T00:00:00+15:59",
+      "2026-06-15T23:59:59.999-12:00",
+      "0001-01-02T00:00:00Z",
+      "9999-12-31T23:59:59Z",
+    ]) {
+      expect(decodeT(t)).toBe(new Date(t).toISOString());
+      expect(decodeT(t)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    }
+  });
+
+  it("checks the bounds on the converted instant: a year-0000 literal that lands in 0001 is normalised", () => {
+    // 0000-12-31T23:00:00-02:00 is 0001-01-01T01:00:00Z, inside the supported range.
+    expect(decodeT("0000-12-31T23:00:00-02:00")).toBe("0001-01-01T01:00:00.000Z");
+  });
+
+  it("still rejects a year-0000 literal whose instant stays before year 0001", () => {
+    expect(() => decodeT("0000-12-31T23:00:00Z")).toThrow(ApiError);
+    expect(() => decodeT("0000-12-31T23:00:00+01:00")).toThrow(ApiError);
+  });
+
+  it("encodes a Date and decodes the same instant as normalised UTC", () => {
+    const at = new Date("2026-11-29T12:00:00.123+08:00");
+    const decoded = decodeCursor(encodeCursor({ t: at, id: "ord_1" }));
+    expect(decoded).toEqual({ t: "2026-11-29T04:00:00.123Z", id: "ord_1" });
+    expect(new Date(decoded.t).getTime()).toBe(at.getTime());
+  });
+
+  it("normalised cursors are stable under re-encoding", () => {
+    const first = decodeCursor(encodeCursor({ t: "2026-11-29T12:00:00.123+08:00", id: "a" }));
+    const second = decodeCursor(encodeCursor(first));
+    expect(second).toEqual(first);
+    expect(encodeCursor(second)).toBe(encodeCursor(first));
+  });
+
+  it("the keyset parser returns the normalised cursor", () => {
+    const cursor = encodeCursor({ t: "2026-11-29T12:00:00.123+08:00", id: "evt_9" });
+    expect(createKeysetListQuery().parse({ cursor }).cursor).toEqual({
+      t: "2026-11-29T04:00:00.123Z",
+      id: "evt_9",
+    });
   });
 });
