@@ -117,8 +117,8 @@ skeleton,sonner}.tsx`, Toaster, new dependencies exact-pinned (and `swr`/
 TIME ZONE 'UTC'` (documented in the PR); expiry regression test.
 - **S1-6 (new, owner approves):** promotions v1 rules (scope, stacking,
   per-customer limits, when usage is claimed and when it is released on
-  payment failure or expiry, zero-total policy), duplicate-review policy,
-  typed CMS blocks.
+  payment failure or expiry, zero-total policy), duplicate-review policy
+  (including redaction for privacy erasure), typed CMS blocks.
 - **S1-7 (rewrite):** promotions schema plus `promotion_redemptions` (unique
   `(order_id, promotion_id)`; a one-per-order constraint only if S1-6 forbids
   stacking), integer engine, atomic usage claim inside the order transaction,
@@ -129,7 +129,11 @@ TIME ZONE 'UTC'` (documented in the PR); expiry regression test.
   parsed to minor units without floats, drawer promo UI.
 - **S1-9 (port with fixes):** reviews schema (default `published`),
   eligibility via the shared valid-order predicate (F1) and the purchased
-  variant, review-creation rate limiting (F3), typed errors, routes, UI.
+  variant, review-creation rate limiting (F3), typed errors, routes, UI. The
+  schema supports later erasure without loosening constraints: a
+  `redacted_at` column, title/body that may be replaced by a fixed placeholder
+  when redacted, and review images stored through the media storage
+  abstraction so they can be deleted.
 - **S1-10 (rewrite):** typed CMS blocks with CHECKs and `sort_order`,
   `requireAdmin` route handlers with Zod, URL allowlist, safe hero rendering
   with a fallback (no database access at build).
@@ -260,9 +264,10 @@ Entries marked _provisional_ await the owner decision named in them.
   `requireAdminPage(await headers(), path)` itself; F1 retrofits existing
   catalog admin pages and adds a static test. _Reason:_ layout-only guards can
   be skipped by partial rendering (security audit; not runtime-reproduced).
-- **D-06 — Executors.** Writes that must join the caller's transaction (audit,
-  activity, attribution and similar helpers) take a required executor (`db` or
-  `tx`) as their first argument; other repository and service methods accept
+- **D-06 — Executors.** Reads and writes that must join the caller's
+  transaction (audit, activity, attribution, consent and source lookups and
+  similar helpers) take a required executor (`db` or `tx`) as their first
+  argument; other repository and service methods accept
   an optional executor as their last argument. Code running inside a
   transaction never calls `getRuntimeDb()`. _Reason:_ `src/db/runtime.ts` uses `max: 1`; a
   nested acquisition deadlocks the pool (security audit).
@@ -584,8 +589,13 @@ Agents: `nomi-db-engineer` → `nomi-commerce-backend` → `nomi-qa` →
   env parsing validates `NOMI_HASH_SECRET`; if it is missing or shorter than 32
   characters the helper throws and callers fail closed (the request is
   refused) — never a default value, never a skipped limiter. `.env.example`
-  gets the variable name with a placeholder only; local TEST and portable CI
-  tests use a fixed, clearly fake test value set in the test setup.
+  gets the variable name with a placeholder only, and the parser rejects that
+  placeholder value (as `BETTER_AUTH_SECRET` does in
+  `tests/unit/auth-foundation.test.ts`). Unit tests use a fixed, clearly fake
+  value set in the test setup; `playwright.config.ts` `webServer.env` gets a
+  CI stub and a local fallback following the existing `BETTER_AUTH_SECRET` /
+  `MOCK_PAYMENT_WEBHOOK_SECRET` pattern; the README gets a `.env.local` setup
+  note so DEV works.
 - Increment (valid candidate row per `02-database-safety.md`; over limit →
   `RATE_LIMITED`):
 
@@ -605,8 +615,8 @@ Agents: `nomi-db-engineer` → `nomi-commerce-backend` → `nomi-qa` →
   attempts 10 / 10 min per session, review creation 5 / h per customer,
   global 300 / h per endpoint.
 - Tests: N parallel hits counted exactly, window rollover, skip-IP behaviour,
-  bounded cleanup, keys contain no raw values, missing/short secret fails
-  closed.
+  bounded cleanup, keys contain no raw values, missing/short/placeholder
+  secret fails closed.
 
 ### 8.4 F4 — Order recipient and shipping snapshot (`feature/order-recipient-snapshot`)
 
@@ -805,7 +815,8 @@ Public endpoints (no auth; JSON; same-origin; honeypot field `website`
 returns the same 202 and stores nothing; rate limited via F3):
 
 - `POST /api/crm/newsletter {email, country?, policyVersion, website}` →
-  always 202 `{status: 'check_email'}` (no enumeration). The server records its
+  202 `{status: 'check_email'}` for every accepted submission, whether or not
+  the email is already known (no enumeration). The server records its
   own current policy version and consent-text key; a client `policyVersion`
   that differs is rejected with `INVALID_INPUT` (stale form). One transaction:
   upsert open lead, insert `pending` consent and confirmation unless already
@@ -1111,7 +1122,8 @@ Routes: `/admin/fulfillment` (queue), `/admin/fulfillment/forwards/[id]`
 (copyable/printable packing sheet), order detail fulfillment panel. API:
 `/api/admin/procurement/dropship/{queue,forwards,forwards/[id],forwards/[id]/sent|acknowledged|shipped|cancel|issue}`
 and
-`/api/admin/orders/[id]/{shipments,shipments/[shipmentId]/delivered,fulfillment}`.
+`/api/admin/orders/[id]/{shipments,shipments/[shipmentId]/delivered}`; CRM-G2
+adds `/api/admin/orders/[id]/fulfillment`.
 
 Audit: `dropship_forward.*`, `shipment.created`, `shipment.delivered`, and in
 CRM-G2 `order.fulfillment_changed {from, to}`. Activity on order and
@@ -1240,7 +1252,9 @@ Erasure (verified request, one idempotent transaction):
    `anonymised_at` set; messages redacted; notes redacted.
 6. Consents: `email_normalized` nulled, hash kept, `withdrawn` row appended
    with method `privacy_erasure` (suppression).
-7. Reviews unpublished, with title, body and images redacted.
+7. Reviews unpublished and redacted (`redacted_at` set, title/body replaced by
+   the placeholder defined in S1-9, images deleted through the media storage
+   abstraction).
 8. Activity and audit untouched (no PII); append `privacy.anonymised` and
    `privacy.erasure_completed {counts}`; mark the request completed with a
    conditional update. The result lists manual follow-ups (e.g. supplier
