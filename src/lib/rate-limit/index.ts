@@ -20,6 +20,5 @@ export {
   enforceRateLimits,
   type RateLimitCheck,
   type RateLimitDb,
-  type RateLimitOptions,
   type RateLimitResult,
 } from "@/lib/rate-limit/service";

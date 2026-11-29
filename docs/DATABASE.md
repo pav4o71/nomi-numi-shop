@@ -368,8 +368,9 @@ Phase 3A implements the foundational catalog subset in
 `src/db/schema/catalog.ts` with migration `0003_phase3a_catalog_schema`.
 Inventory is implemented by migrations `0004`–`0005`; customer, cart,
 order, reservation, and payment persistence is implemented by migrations
-`0006`–`0008`. Promotions, CMS, reviews, and custom-video tables remain
-deferred to their phases.
+`0006`–`0008`. Migration `0009` adds the `rate_limit_buckets` counter table
+(`docs/SECURITY.md` §11.1). Promotions, CMS, reviews, and custom-video
+tables remain deferred to their phases.
 Authoritative catalog contract: `docs/STORE_CATALOG.md`.
 
 ## 11. Core database invariants

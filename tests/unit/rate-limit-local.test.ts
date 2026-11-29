@@ -23,8 +23,10 @@ import {
   RATE_LIMIT_POLICIES,
   deleteExpiredRateLimitBuckets,
   enforceRateLimits,
+  type RateLimitDb,
   type RateLimitScope,
 } from "@/lib/rate-limit";
+import { deleteExpiredRateLimitBucketsAt, enforceRateLimitsAt } from "@/lib/rate-limit/service";
 import {
   EXPECTED_ROOT,
   PROTECTED_HOST_PORT,
@@ -148,7 +150,7 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
 
         await Promise.all(
           Array.from({ length: 25 }, () =>
-            enforceRateLimits(
+            enforceRateLimitsAt(
               wideDb,
               [{ scope: "contact_email", key: "parallel@nomi-numi.test", limit: 1000 }],
               { now: T0, random: () => 0.5 },
@@ -161,7 +163,7 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
 
         const settled = await Promise.allSettled(
           Array.from({ length: 12 }, () =>
-            enforceRateLimits(
+            enforceRateLimitsAt(
               wideDb,
               [{ scope: "contact_email", key: "limited@nomi-numi.test", limit: 5 }],
               { now: T0, random: () => 0.5 },
@@ -191,7 +193,7 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
       const email = "boundary@nomi-numi.test";
       const now = at(100);
       const call = () =>
-        enforceRateLimits(db, [{ scope: "contact_email", key: email }], {
+        enforceRateLimitsAt(db, [{ scope: "contact_email", key: email }], {
           now,
           random: () => 0.5,
         });
@@ -221,12 +223,12 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
       const check = [{ scope: "contact_email", key: "roll@nomi-numi.test" }] as const;
       const opts = (now: Date) => ({ now, random: () => 0.5 });
 
-      for (let n = 0; n < 3; n += 1) await enforceRateLimits(db, check, opts(T0));
-      await expect(enforceRateLimits(db, check, opts(T0))).rejects.toMatchObject({
+      for (let n = 0; n < 3; n += 1) await enforceRateLimitsAt(db, check, opts(T0));
+      await expect(enforceRateLimitsAt(db, check, opts(T0))).rejects.toMatchObject({
         code: "RATE_LIMITED",
       });
 
-      await expect(enforceRateLimits(db, check, opts(at(3600)))).resolves.toEqual({
+      await expect(enforceRateLimitsAt(db, check, opts(at(3600)))).resolves.toEqual({
         checked: 1,
         skipped: 0,
       });
@@ -248,14 +250,14 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
 
     it("writes nothing for a null ip key", async () => {
       await expect(
-        enforceRateLimits(db, [{ scope: "contact_ip", key: null }], opts),
+        enforceRateLimitsAt(db, [{ scope: "contact_ip", key: null }], opts),
       ).resolves.toEqual({ checked: 0, skipped: 1 });
       expect(await allRows()).toHaveLength(0);
     });
 
     it("writes only the email row for a mixed call", async () => {
       await expect(
-        enforceRateLimits(
+        enforceRateLimitsAt(
           db,
           [
             { scope: "contact_ip", key: null },
@@ -269,12 +271,48 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
       expect(rows[0]?.scope).toBe("contact_email");
     });
 
-    it.each(["", "   ", "\t\n"])("skips a blank ip key %j", async (blank) => {
-      await expect(
-        enforceRateLimits(db, [{ scope: "coupon_ip", key: blank }], opts),
-      ).resolves.toEqual({ checked: 0, skipped: 1 });
-      expect(await allRows()).toHaveLength(0);
+    it.each(["", "   ", "\t\n"])(
+      "throws for a blank ip key %j and writes no row",
+      async (blank) => {
+        await expect(
+          enforceRateLimitsAt(db, [{ scope: "coupon_ip", key: blank }], opts),
+        ).rejects.toThrow("Rate-limit key is required for this scope");
+        expect(await allRows()).toHaveLength(0);
+      },
+    );
+
+    it("shares one bucket for an IPv4 and its IPv4-mapped IPv6 form", async () => {
+      await enforceRateLimitsAt(db, [{ scope: "contact_ip", key: "203.0.113.7" }], opts);
+      await enforceRateLimitsAt(db, [{ scope: "contact_ip", key: "::ffff:203.0.113.7" }], opts);
+      const rows = await allRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.hits).toBe(2);
+      expect(rows[0]?.keyHash).toBe(hmacHex("rate_limit_contact_ip", "203.0.113.7"));
     });
+
+    it("buckets IPv6 per /64", async () => {
+      await enforceRateLimitsAt(db, [{ scope: "contact_ip", key: "2001:db8:1:2::1" }], opts);
+      await enforceRateLimitsAt(db, [{ scope: "contact_ip", key: "2001:db8:1:2:ffff::9" }], opts);
+      let rows = await allRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.hits).toBe(2);
+      expect(rows[0]?.keyHash).toBe(hmacHex("rate_limit_contact_ip", "2001:0db8:0001:0002::/64"));
+
+      await enforceRateLimitsAt(db, [{ scope: "contact_ip", key: "2001:db8:1:3::1" }], opts);
+      rows = await allRows();
+      expect(rows).toHaveLength(2);
+      expect(rows.map((r) => r.hits).sort()).toEqual([1, 2]);
+    });
+
+    it.each(["not-an-ip", "999.1.1.1", "1.2.3", "2001:db8::zz"])(
+      "throws for the invalid ip %j and writes no row",
+      async (bad) => {
+        await expect(
+          enforceRateLimitsAt(db, [{ scope: "contact_ip", key: bad }], opts),
+        ).rejects.toThrow("Invalid IP address for rate-limit key");
+        expect(await allRows()).toHaveLength(0);
+      },
+    );
 
     it.each<RateLimitScope>([
       "coupon_session",
@@ -282,9 +320,9 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
       "contact_email",
       "public_global",
     ])("throws for a null %s key and writes no row, even beside a valid check", async (scope) => {
-      await expect(enforceRateLimits(db, [{ scope, key: null }], opts)).rejects.toThrow();
+      await expect(enforceRateLimitsAt(db, [{ scope, key: null }], opts)).rejects.toThrow();
       await expect(
-        enforceRateLimits(
+        enforceRateLimitsAt(
           db,
           [
             { scope: "newsletter_email", key: "valid@nomi-numi.test" },
@@ -293,8 +331,53 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
           opts,
         ),
       ).rejects.toThrow();
-      await expect(enforceRateLimits(db, [{ scope, key: "   " }], opts)).rejects.toThrow();
+      await expect(enforceRateLimitsAt(db, [{ scope, key: "   " }], opts)).rejects.toThrow();
       expect(await allRows()).toHaveLength(0);
+    });
+  });
+
+  describe("stop at the first exceeded bucket", () => {
+    const opts = { now: T0, random: () => 0.5 };
+    const emailHash = (email: string) => hmacHex("rate_limit_contact_email", email);
+
+    it("does not increment or create later buckets once one is exceeded", async () => {
+      const global = [{ scope: "public_global", key: "ep", limit: 1 }] as const;
+      await enforceRateLimitsAt(db, global, opts);
+      await expect(enforceRateLimitsAt(db, global, opts)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+
+      await expect(
+        enforceRateLimitsAt(
+          db,
+          [...global, { scope: "contact_email", key: "new@nomi-numi.test" }],
+          opts,
+        ),
+      ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+
+      const rows = await allRows();
+      expect(rows.filter((r) => r.scope === "contact_email")).toHaveLength(0);
+      expect(rows.find((r) => r.scope === "public_global")?.hits).toBe(3);
+    });
+
+    it("increments both buckets when the first passes and the second exceeds", async () => {
+      const email = "second@nomi-numi.test";
+      await enforceRateLimitsAt(db, [{ scope: "contact_email", key: email, limit: 1 }], opts);
+
+      const error = await rejection(
+        enforceRateLimitsAt(
+          db,
+          [
+            { scope: "public_global", key: "fresh", limit: 5 },
+            { scope: "contact_email", key: email, limit: 1 },
+          ],
+          opts,
+        ),
+      );
+      expect(error).toMatchObject({ code: "RATE_LIMITED" });
+      const rows = await allRows();
+      expect(rows.find((r) => r.scope === "public_global")?.hits).toBe(1);
+      expect(rows.find((r) => r.keyHash === emailHash(email))?.hits).toBe(2);
     });
   });
 
@@ -320,7 +403,7 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
         };
       };
 
-      expect(await deleteExpiredRateLimitBuckets(db, { now: T0 })).toBe(500);
+      expect(await deleteExpiredRateLimitBucketsAt(db, { now: T0 })).toBe(500);
       const afterFirst = await counts();
       expect(afterFirst).toMatchObject({ expired: 100, unexpired: 50 });
       // oldest first: the survivors are the 100 most recently expired (i = 0..99)
@@ -328,17 +411,17 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
         new Set(Array.from({ length: 100 }, (_, i) => fakeHash(i))),
       );
 
-      expect(await deleteExpiredRateLimitBuckets(db, { now: T0 })).toBe(100);
+      expect(await deleteExpiredRateLimitBucketsAt(db, { now: T0 })).toBe(100);
       expect(await counts()).toMatchObject({ expired: 0, unexpired: 50 });
-      expect(await deleteExpiredRateLimitBuckets(db, { now: T0 })).toBe(0);
+      expect(await deleteExpiredRateLimitBucketsAt(db, { now: T0 })).toBe(0);
       expect(await counts()).toMatchObject({ expired: 0, unexpired: 50 });
     });
 
     it("honours a smaller explicit limit and rejects out-of-range limits", async () => {
       await insertExpired(10, 0, T0);
-      expect(await deleteExpiredRateLimitBuckets(db, { now: T0, limit: 4 })).toBe(4);
-      await expect(deleteExpiredRateLimitBuckets(db, { now: T0, limit: 501 })).rejects.toThrow();
-      await expect(deleteExpiredRateLimitBuckets(db, { now: T0, limit: 0 })).rejects.toThrow();
+      expect(await deleteExpiredRateLimitBucketsAt(db, { now: T0, limit: 4 })).toBe(4);
+      await expect(deleteExpiredRateLimitBucketsAt(db, { now: T0, limit: 501 })).rejects.toThrow();
+      await expect(deleteExpiredRateLimitBucketsAt(db, { now: T0, limit: 0 })).rejects.toThrow();
       expect(await allRows()).toHaveLength(6);
     });
 
@@ -350,21 +433,21 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
         hits: 1,
         expiresAt: T0,
       });
-      expect(await deleteExpiredRateLimitBuckets(db, { now: T0 })).toBe(0);
+      expect(await deleteExpiredRateLimitBucketsAt(db, { now: T0 })).toBe(0);
     });
 
-    it("sweeps from enforceRateLimits only when random() < 0.01", async () => {
+    it("sweeps from enforceRateLimitsAt only when random() < 0.01", async () => {
       await insertExpired(5, 0, T0);
       const check = [{ scope: "contact_email", key: "sweep@nomi-numi.test" }] as const;
       const expiredCount = async () =>
         (await allRows()).filter((r) => r.scope === "cleanup_test").length;
 
-      await enforceRateLimits(db, check, { now: T0, random: () => 0.5 });
+      await enforceRateLimitsAt(db, check, { now: T0, random: () => 0.5 });
       expect(await expiredCount()).toBe(5);
-      await enforceRateLimits(db, check, { now: T0, random: () => 0.01 });
+      await enforceRateLimitsAt(db, check, { now: T0, random: () => 0.01 });
       expect(await expiredCount()).toBe(5);
 
-      await enforceRateLimits(db, check, { now: T0, random: () => 0 });
+      await enforceRateLimitsAt(db, check, { now: T0, random: () => 0 });
       expect(await expiredCount()).toBe(0);
       // the live bucket survived the sweep
       expect((await allRows()).filter((r) => r.scope === "contact_email")[0]?.hits).toBe(3);
@@ -374,7 +457,7 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
   describe("no raw values in keys", () => {
     it("stores only namespaced HMAC hashes of normalized keys", async () => {
       const opts = { now: T0, random: () => 0.5 };
-      await enforceRateLimits(
+      await enforceRateLimitsAt(
         db,
         [
           { scope: "contact_email", key: "  Shopper@Nomi-Numi.TEST " },
@@ -396,9 +479,10 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
         hmacHex("rate_limit_contact_email", "shopper@nomi-numi.test"),
       );
       expect(byScope("contact_ip")?.keyHash).toBe(hmacHex("rate_limit_contact_ip", "203.0.113.7"));
+      expect(byScope("coupon_ip")?.keyHash).toBe(hmacHex("rate_limit_coupon_ip", "203.0.113.7"));
       expect(byScope("contact_ip")?.keyHash).not.toBe(byScope("coupon_ip")?.keyHash);
 
-      await enforceRateLimits(
+      await enforceRateLimitsAt(
         db,
         [{ scope: "contact_email", key: "SHOPPER@nomi-numi.test" }],
         opts,
@@ -468,24 +552,32 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
       ["unset", undefined],
       ["short", "short"],
       ["placeholder", "REPLACE_ME_WITH_A_GENERATED_SECRET_0123456789"],
+      ["whitespace-containing", "abc def ghijklmnopqrstuvwxyz0123456789"],
+      ["too weak", "a".repeat(40)],
     ])("refuses to enforce and writes nothing when the secret is %s", async (_label, secret) => {
       vi.stubEnv("NOMI_HASH_SECRET", secret);
       await expect(
-        enforceRateLimits(db, checks, { now: T0, random: () => 0.5 }),
+        enforceRateLimitsAt(db, checks, { now: T0, random: () => 0.5 }),
       ).rejects.toBeInstanceOf(HashSecretValidationError);
       expect(await allRows()).toHaveLength(0);
 
-      // By design nothing is hashed or enforced when every check is skipped.
+      // The secret is validated first, even when every check would be skipped.
       await expect(
-        enforceRateLimits(db, [{ scope: "contact_ip", key: null }], { now: T0 }),
-      ).resolves.toEqual({ checked: 0, skipped: 1 });
+        enforceRateLimitsAt(db, [{ scope: "contact_ip", key: null }], { now: T0 }),
+      ).rejects.toBeInstanceOf(HashSecretValidationError);
       expect(await allRows()).toHaveLength(0);
+
+      // An empty check list never reads the env.
+      await expect(enforceRateLimitsAt(db, [], { now: T0 })).resolves.toEqual({
+        checked: 0,
+        skipped: 0,
+      });
     });
   });
 
   describe("transactions", () => {
     it("keeps the counted attempt when a later business transaction rolls back", async () => {
-      await enforceRateLimits(db, [{ scope: "contact_email", key: "tx@nomi-numi.test" }], {
+      await enforceRateLimitsAt(db, [{ scope: "contact_email", key: "tx@nomi-numi.test" }], {
         now: T0,
         random: () => 0.5,
       });
@@ -510,53 +602,115 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
         await db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.scope, "rolled_back")),
       ).toHaveLength(0);
     });
+
+    it("refuses to run inside a real transaction and writes nothing", async () => {
+      await db.transaction(async (tx) => {
+        const handle = tx as unknown as RateLimitDb;
+        await expect(
+          enforceRateLimits(handle, [{ scope: "contact_email", key: "tx@nomi-numi.test" }]),
+        ).rejects.toThrow("Rate limiter must not run inside a transaction");
+        await expect(deleteExpiredRateLimitBuckets(handle)).rejects.toThrow(
+          "Rate limiter must not run inside a transaction",
+        );
+        await expect(
+          enforceRateLimitsAt(handle, [{ scope: "contact_email", key: "tx@nomi-numi.test" }], {
+            now: T0,
+          }),
+        ).rejects.toThrow("Rate limiter must not run inside a transaction");
+      });
+      expect(await allRows()).toHaveLength(0);
+    });
   });
 
-  describe("per-call overrides", () => {
-    it("honours limit and windowSeconds and bins window_start to the window", async () => {
-      const check = [
-        { scope: "public_global", key: "override-endpoint", limit: 2, windowSeconds: 60 },
-      ] as const;
-      const now = at(125); // inside the 120..180 bucket
-      const opts = { now, random: () => 0.5 };
-
-      await enforceRateLimits(db, check, opts);
-      await enforceRateLimits(db, check, opts);
-      const error = await rejection(enforceRateLimits(db, check, opts));
-      expect(error).toMatchObject({ code: "RATE_LIMITED" });
-      expect((error as ApiError).retryAfterSeconds).toBe(55);
-
-      const rows = await allRows();
-      expect(rows).toHaveLength(1);
-      expect(rows[0]?.windowStart.getTime()).toBe(at(120).getTime());
-      expect(rows[0]?.expiresAt.getTime()).toBe(at(180).getTime());
-      expect(rows[0]?.hits).toBe(3);
+  describe("per-call overrides and default windows", () => {
+    it("honours a limit override", async () => {
+      const check = [{ scope: "public_global", key: "override-endpoint", limit: 2 }] as const;
+      const opts = { now: at(125), random: () => 0.5 };
+      await enforceRateLimitsAt(db, check, opts);
+      await enforceRateLimitsAt(db, check, opts);
+      await expect(enforceRateLimitsAt(db, check, opts)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+      expect((await allRows())[0]?.hits).toBe(3);
     });
 
     it.each([
-      ["windowSeconds above 86400", { windowSeconds: 86_401 }],
-      ["windowSeconds 0", { windowSeconds: 0 }],
       ["limit 0", { limit: 0 }],
       ["negative limit", { limit: -1 }],
       ["fractional limit", { limit: 1.5 }],
     ])("rejects %s before writing", async (_label, override) => {
       await expect(
-        enforceRateLimits(db, [{ scope: "contact_email", key: "x@nomi-numi.test", ...override }], {
-          now: T0,
-        }),
+        enforceRateLimitsAt(
+          db,
+          [{ scope: "contact_email", key: "x@nomi-numi.test", ...override }],
+          { now: T0 },
+        ),
       ).rejects.toThrow();
       expect(await allRows()).toHaveLength(0);
     });
 
-    it("accepts the 86400 second boundary", async () => {
-      await enforceRateLimits(
-        db,
-        [{ scope: "contact_email", key: "day@nomi-numi.test", windowSeconds: 86_400 }],
-        { now: at(100), random: () => 0.5 },
-      );
+    it("bins window_start to the scope's default window (coupon_session, 600 s)", async () => {
+      expect(RATE_LIMIT_POLICIES.coupon_session.windowSeconds).toBe(600);
+      await enforceRateLimitsAt(db, [{ scope: "coupon_session", key: "sess-1" }], {
+        now: at(725),
+        random: () => 0.5,
+      });
       const rows = await allRows();
-      expect(rows[0]?.windowStart.getTime()).toBe(T0.getTime());
-      expect(rows[0]?.expiresAt.getTime()).toBe(at(86_400).getTime());
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.windowStart.getTime()).toBe(at(600).getTime());
+      expect(rows[0]?.expiresAt.getTime()).toBe(at(1200).getTime());
+    });
+  });
+
+  describe("production clock path (no injected clock)", () => {
+    it("uses the database clock for window and expiry", async () => {
+      const email = "clock@nomi-numi.test";
+      const read = () =>
+        sql<{ hits: number; in_window: boolean; span_seconds: number }[]>`
+          SELECT hits,
+                 (window_start <= now() AND now() < expires_at) AS in_window,
+                 extract(epoch from (expires_at - window_start))::int AS span_seconds
+          FROM rate_limit_buckets ORDER BY window_start
+        `;
+
+      await expect(
+        enforceRateLimits(db, [{ scope: "contact_email", key: email }]),
+      ).resolves.toEqual({ checked: 1, skipped: 0 });
+      let rows = await read();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.hits).toBe(1);
+
+      await enforceRateLimits(db, [{ scope: "contact_email", key: email }]);
+      rows = await read();
+      // A call may land in the next window; the hit total is 2 either way.
+      expect(rows.reduce((sum, r) => sum + r.hits, 0)).toBe(2);
+      if (rows.length === 1) expect(rows[0]?.hits).toBe(2);
+
+      // The call just made landed in the latest bucket, which must contain now().
+      expect(rows[rows.length - 1]?.in_window).toBe(true);
+      for (const row of rows) expect(row.span_seconds).toBe(3600);
+    });
+
+    it("throws RATE_LIMITED with a bounded retryAfterSeconds over the limit", async () => {
+      const check = [{ scope: "contact_email", key: "over@nomi-numi.test", limit: 1 }] as const;
+      let error: unknown;
+      // At most one window roll can happen, so one of three calls must reject.
+      for (let n = 0; n < 3 && !error; n += 1) {
+        error = await enforceRateLimits(db, check).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      }
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe("RATE_LIMITED");
+      const retry = (error as ApiError).retryAfterSeconds!;
+      expect(retry).toBeGreaterThanOrEqual(1);
+      expect(retry).toBeLessThanOrEqual(3600);
+    });
+
+    it("public cleanup deletes expired rows", async () => {
+      await insertExpired(2, 0, new Date());
+      expect(await deleteExpiredRateLimitBuckets(db)).toBeGreaterThanOrEqual(1);
     });
   });
 });

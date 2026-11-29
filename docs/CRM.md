@@ -643,14 +643,23 @@ Agents: `nomi-db-engineer` → `nomi-commerce-backend` → `nomi-qa` →
     HMAC algorithm needs a migration.
   - The PK is named `rate_limit_buckets_pkey`.
   - Keys are `hmacHex("rate_limit_<scope>", value)`. Email keys are trimmed
-    and lowercased.
-  - `enforceRateLimits` accepts `RateLimitDb` (`AppDb & { rollback?: never }`).
-    `PgTransaction` extends `PgDatabase`, so a plain `AppDb` parameter would
-    not stop a caller passing `tx`.
+    and lowercased. IP keys must be valid addresses: IPv4-mapped IPv6 maps to
+    IPv4, and other IPv6 addresses map to their /64.
+  - A blank key throws. Only an explicit `null` IP key is skipped (O-9).
+  - The secret is validated before any check runs. In production, committed
+    test and stub values are rejected.
+  - `enforceRateLimits` accepts `RateLimitDb` (`AppDb & { rollback?: never }`)
+    and also has a runtime guard against transactions. `PgTransaction` extends
+    `PgDatabase`, so a plain `AppDb` parameter would not stop a caller passing
+    `tx`.
+  - Checks run in order and stop at the first exceeded bucket.
+  - Windows are fixed per scope. Only the limit can be overridden per call;
+    with mixed windows, cleanup could reset a live counter.
+  - The clock and randomness hooks are internal and used only by tests.
   - `coupon_ip` uses the coupon budget (10 / 10 min).
-  - The policy table is in `SECURITY.md` §11.1.
-  - Use one window per scope. Overrides with different windows for the same
-    scope and key share a bucket whenever their window starts coincide.
+  - The policy table and the consumer requirements are in `SECURITY.md`
+    §11.1. Every consumer step (S1-7, S1-9, CRM-C, CRM-D) must meet those
+    requirements.
 
 ### 8.4 F4 — Order recipient and shipping snapshot (`feature/order-recipient-snapshot`)
 

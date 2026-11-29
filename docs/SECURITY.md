@@ -233,27 +233,50 @@ Rate limiting uses a Postgres fixed-window counter. Redis is a
 `PROJECT_PLAN.md` §17 non-goal.
 
 - **Storage.** Counters live in `rate_limit_buckets`, keyed by
-  `(scope, key_hash, window_start)`. Each request runs one atomic
+  `(scope, key_hash, window_start)`. Each bucket checked runs one atomic
   `INSERT … ON CONFLICT DO UPDATE SET hits = hits + 1 RETURNING hits`, so
-  parallel requests are counted exactly. Every attempt is counted, including
-  rejected ones.
+  parallel requests are counted exactly. Buckets are checked in the order the
+  caller lists them, and checking stops at the first bucket over its limit.
+  That bucket has already counted the attempt, and no rows are created for
+  the remaining keys. Callers list coarse buckets (`public_global`, IP) first.
 - **Keys.** A key is `HMAC-SHA256(NOMI_HASH_SECRET, "rate_limit_<scope>:<value>")`
   in lowercase hex (`src/lib/hmac.ts`). Raw IPs, emails, session ids and
   customer ids are never stored. A database `CHECK` accepts only a 64-character
   hex digest.
-- **Secret.** `NOMI_HASH_SECRET` is server-only and at least 32 characters. It
-  is read at call time, never at build time. If it is missing, too short, or a
-  placeholder, the helper throws and the request is refused: the limiter fails
-  closed and never falls back to a default or skips a bucket. Rotating the
-  secret resets every bucket and, from CRM-C on, breaks consent lookups.
+- **Normalisation.** Email keys are trimmed and lowercased.
+  - IP keys must be valid addresses (`node:net` `isIP`); anything else
+    throws.
+  - An IPv4-mapped IPv6 address shares the IPv4 bucket.
+  - Other IPv6 addresses are bucketed by their /64 prefix.
+  - A blank key throws for every scope.
+- **Secret.** `NOMI_HASH_SECRET` is server-only. It is read at call time,
+  never at build time. The helper throws, and the request is refused, if the
+  secret is any of these:
+  - missing
+  - containing whitespace
+  - shorter than 32 characters
+  - a placeholder
+  - made of fewer than 10 distinct characters
+  - in production, one of the committed test or stub values
+
+  The limiter checks the secret before anything else, so it fails closed and
+  never falls back to a default. Rotating the secret resets every bucket and,
+  from CRM-C on, breaks consent lookups.
+
 - **Unknown client IP.** Until `docs/CRM.md` O-9 decides the trusted-proxy
-  client-IP source, IP buckets are skipped. Session, email, customer and
-  global buckets still apply. A null key for a non-IP scope is a programming
-  error and throws.
+  client-IP source, an IP check with an explicit `null` key is skipped.
+  Session, email, customer and global buckets still apply. A null key for a
+  non-IP scope is a programming error and throws.
 - **Transactions.** The limiter runs on the runtime database handle **before
   and outside** the business transaction, so a rejected or rolled-back
-  operation still counts. It accepts `AppDb` only. Passing a transaction fails
-  to compile (D-06).
+  operation still counts. Its parameter type `RateLimitDb` is `AppDb` with
+  transactions excluded. A runtime guard also throws when it receives a
+  transaction. Never call `getRuntimeDb()` inside a transaction: the pool
+  has one connection and would deadlock (D-06).
+- **Public API.** `@/lib/rate-limit` exports `enforceRateLimits(db, checks)`
+  and `deleteExpiredRateLimitBuckets(db, { limit })`. The clock and
+  randomness hooks are internal and only tests use them. A static test
+  forbids importing the internals from the rest of `src`.
 - **Response.** Over the limit, the request gets `RATE_LIMITED` (HTTP 429)
   with `Retry-After` set to the seconds left in the window. The message is
   generic and never echoes the key or the limit.
@@ -261,7 +284,8 @@ Rate limiting uses a Postgres fixed-window counter. Redis is a
   `rate_limit_buckets_expires_idx`. A cleanup failure is logged with a fixed
   message and never changes the limiter's result.
 
-Default policies (`src/lib/rate-limit`, configurable per call):
+Default policies (`src/lib/rate-limit`). The window is fixed per scope; a call
+may override only the limit:
 
 | Scope                                                         | Limit | Window | Key      |
 | ------------------------------------------------------------- | ----- | ------ | -------- |
@@ -275,6 +299,27 @@ Default policies (`src/lib/rate-limit`, configurable per call):
 `coupon_ip` deliberately uses the coupon-attempt budget instead of the
 capture-form IP default, so a shopper is never IP-limited below their own
 session budget.
+
+**Consumer requirements.** Each step that adopts the limiter must meet these:
+
+- **Global bucket.** Every public endpoint also checks `public_global`.
+  Until O-9 is decided, IP buckets are skipped, so an endpoint whose only
+  other bucket is IP-based (confirmation, attribution) would otherwise have
+  no limit at all.
+- **Burst allowance.** Windows are fixed and aligned to the epoch, so a
+  client can make up to twice the limit across a window boundary. Coupon
+  codes need enough entropy to survive that rate.
+- **Coupon session key.** `coupon_session` must be keyed by a
+  server-validated session or cart id, never by a raw cookie value the
+  client can mint again.
+- **Email buckets (CRM-C).** A 429 on an email bucket tells the caller that
+  the address was already submitted. Because rejected attempts count, an
+  attacker can also exhaust a victim's budget. CRM-C decides whether an
+  email-bucket rejection returns the same silent 202 as any other
+  submission.
+- **MAC checks.** Anything that verifies a MAC built from `NOMI_HASH_SECRET`
+  compares it with `timingSafeEqual`. The `rate_limit_` namespace prefix is
+  reserved for this limiter.
 
 **Coverage.** F3 builds only the foundation; no route consumes it yet.
 Consumers adopt it in their own steps: coupons (S1-7), review creation (S1-9),

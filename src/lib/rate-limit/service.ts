@@ -4,17 +4,20 @@
  *
  * - Keys are HMAC values (`hmacHex`); raw IP or email is never stored or bound
  *   as a `key_hash` parameter.
- * - O-9: the client-IP source is undecided. A `null` key is allowed only for
- *   `ip` scopes and that check is skipped. For every other key kind a `null`
- *   key throws (fail closed): session, email, customer and global buckets are
+ * - O-9: the client-IP source is undecided. Only an explicit `key: null` on an
+ *   `ip` scope is skipped. A blank string, or a null key on any other kind,
+ *   throws (fail closed): session, email, customer and global buckets are
  *   never skipped.
+ * - Consumers import only from `@/lib/rate-limit` (index); the `*At` variants
+ *   here carry test-only hooks.
  */
 
 import { sql } from "drizzle-orm";
 
 import type { AppDb } from "@/db/types";
-import { ApiError } from "@/lib/http";
-import { hmacHex } from "@/lib/hmac";
+import { assertHashSecretConfigured, hmacHex } from "@/lib/hmac";
+import { ApiError } from "@/lib/http/api-error";
+import { normalizeIpKey } from "@/lib/rate-limit/ip";
 import {
   MAX_WINDOW_SECONDS,
   RATE_LIMIT_POLICIES,
@@ -26,24 +29,24 @@ import {
  * structurally assignable to `AppDb` (`PgTransaction extends PgDatabase`), so a
  * plain `AppDb` parameter would NOT stop callers passing `tx`. A transaction
  * has a `rollback()` method; the runtime handle does not, so `rollback?: never`
- * excludes transactions while accepting `getRuntimeDb()`.
+ * excludes transactions while accepting `getRuntimeDb()`. A runtime guard
+ * repeats the check.
  */
 export type RateLimitDb = AppDb & { rollback?: never };
 
 export type RateLimitCheck = {
   scope: RateLimitScope;
-  /** Raw identifier (IP, email, session id, customer id, endpoint name) or null if unknown. */
+  /** Raw identifier (IP, email, session id, customer id, endpoint name); `null` = unknown. */
   key: string | null;
-  /** Per-call override; positive integer. */
+  /** Per-call override; positive integer. The window always comes from the scope policy. */
   limit?: number;
-  /** Per-call override; integer in [1, 86400]. */
-  windowSeconds?: number;
 };
 
-export type RateLimitOptions = {
-  /** Tests only: fixed clock. Default is SQL `now()`. */
+/** Test-only hooks. */
+export type RateLimitTestOptions = {
+  /** Fixed clock. Default is SQL `now()`. */
   now?: Date;
-  /** Injectable randomness for the cleanup sweep. Default `Math.random`. */
+  /** Randomness for the cleanup sweep. Default `Math.random`. */
   random?: () => number;
 };
 
@@ -56,13 +59,9 @@ export type RateLimitResult = {
 export const RATE_LIMITED_MESSAGE = "Too many requests. Try again later.";
 export const CLEANUP_PROBABILITY = 0.01;
 export const CLEANUP_BATCH_MAX = 500;
+const TX_MESSAGE = "Rate limiter must not run inside a transaction";
 
 type Prepared = { scope: RateLimitScope; keyHash: string; limit: number; windowSeconds: number };
-
-function normalizeKey(kind: string, key: string): string {
-  const trimmed = key.trim();
-  return kind === "email" ? trimmed.toLowerCase() : trimmed;
-}
 
 function assertPositiveInt(name: string, value: number, max?: number): void {
   if (!Number.isInteger(value) || value < 1 || (max !== undefined && value > max)) {
@@ -70,48 +69,71 @@ function assertPositiveInt(name: string, value: number, max?: number): void {
   }
 }
 
+function assertNotTransaction(db: unknown): void {
+  if (typeof (db as { rollback?: unknown }).rollback === "function") {
+    throw new Error(TX_MESSAGE);
+  }
+}
+
 function nowExpr(now: Date | undefined) {
   return now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
+}
+
+function normalizeKey(kind: string, key: string): string {
+  const trimmed = key.trim();
+  if (trimmed === "") throw new Error("Rate-limit key is required for this scope");
+  if (kind === "ip") return normalizeIpKey(trimmed);
+  return kind === "email" ? trimmed.toLowerCase() : trimmed;
 }
 
 function prepare(checks: readonly RateLimitCheck[]): { prepared: Prepared[]; skipped: number } {
   const prepared: Prepared[] = [];
   let skipped = 0;
   for (const check of checks) {
+    if (!Object.hasOwn(RATE_LIMIT_POLICIES, check.scope)) {
+      throw new Error("Unknown rate-limit scope");
+    }
     const policy = RATE_LIMIT_POLICIES[check.scope];
-    if (!policy) throw new Error("Unknown rate-limit scope");
     const limit = check.limit ?? policy.limit;
-    const windowSeconds = check.windowSeconds ?? policy.windowSeconds;
     assertPositiveInt("limit", limit);
-    assertPositiveInt("windowSeconds", windowSeconds, MAX_WINDOW_SECONDS);
+    assertPositiveInt("windowSeconds", policy.windowSeconds, MAX_WINDOW_SECONDS);
 
-    const normalized = check.key === null ? "" : normalizeKey(policy.keyKind, check.key);
-    if (normalized === "") {
+    if (check.key === null) {
       if (policy.keyKind === "ip") {
         skipped += 1;
         continue;
       }
       throw new Error("Rate-limit key is required for this scope");
     }
+    const normalized = normalizeKey(policy.keyKind, check.key);
     prepared.push({
       scope: check.scope,
       keyHash: hmacHex(`rate_limit_${check.scope}`, normalized),
       limit,
-      windowSeconds,
+      windowSeconds: policy.windowSeconds,
     });
   }
   return { prepared, skipped };
 }
 
 /**
- * Increment every non-skipped bucket, then throw `ApiError("RATE_LIMITED")`
- * if any exceeded its limit. Every attempt is counted, including rejected ones.
+ * Increment buckets in the given order and throw `ApiError("RATE_LIMITED")` at
+ * the first bucket over its limit; later buckets are not incremented or
+ * created (the rejecting bucket has already counted the attempt). List coarse
+ * buckets (`public_global`, IP) first. Every attempt is counted, including
+ * rejected ones.
+ *
+ * Validation and hashing of all checks happen before any SQL. If `checks` is
+ * non-empty the hash secret is validated first, even when every check is
+ * skipped. Only an explicit `key: null` on an `ip` scope is skipped (O-9);
+ * blank keys and null keys on other kinds throw. Keys are HMAC values: raw IP
+ * or email is never stored.
  *
  * TRANSACTIONS: call this on the runtime DB handle BEFORE and OUTSIDE any
  * business transaction, so a rejected or rolled-back operation still counts its
  * attempt. It accepts `RateLimitDb` (`AppDb` minus transactions), not
- * `AppExecutor`: passing a transaction does not typecheck. Never call `getRuntimeDb()` inside a transaction (D-06,
- * `max: 1` pool deadlock).
+ * `AppExecutor`, and throws at runtime if given a transaction. Never call
+ * `getRuntimeDb()` inside a transaction (D-06, `max: 1` pool deadlock).
  *
  * Increment and hmac-secret failures propagate (fail closed). Cleanup failures
  * are swallowed and never change the result.
@@ -119,14 +141,23 @@ function prepare(checks: readonly RateLimitCheck[]): { prepared: Prepared[]; ski
 export async function enforceRateLimits(
   db: RateLimitDb,
   checks: readonly RateLimitCheck[],
-  options: RateLimitOptions = {},
 ): Promise<RateLimitResult> {
+  return enforceRateLimitsAt(db, checks);
+}
+
+/** Tests only: `enforceRateLimits` with an injectable clock and randomness. */
+export async function enforceRateLimitsAt(
+  db: RateLimitDb,
+  checks: readonly RateLimitCheck[],
+  options: RateLimitTestOptions = {},
+): Promise<RateLimitResult> {
+  assertNotTransaction(db);
+  if (checks.length > 0) assertHashSecretConfigured();
   const { prepared, skipped } = prepare(checks);
   if (prepared.length === 0) return { checked: 0, skipped };
 
   const now = nowExpr(options.now);
-  let exceeded = false;
-  let retryAfterSeconds = 1;
+  let retryAfterSeconds: number | null = null;
   for (const item of prepared) {
     const window = sql`make_interval(secs => ${item.windowSeconds})`;
     const start = sql`date_bin(${window}, ${now}, timestamptz 'epoch')`;
@@ -140,33 +171,43 @@ export async function enforceRateLimits(
     const row = rows[0];
     if (!row) throw new Error("Rate-limit increment returned no row");
     if (Number(row.hits) > item.limit) {
-      exceeded = true;
-      retryAfterSeconds = Math.max(retryAfterSeconds, Number(row.retry_after));
+      retryAfterSeconds = Math.max(1, Number(row.retry_after));
+      break;
     }
   }
 
   if ((options.random ?? Math.random)() < CLEANUP_PROBABILITY) {
     try {
-      await deleteExpiredRateLimitBuckets(db, { now: options.now });
+      await deleteExpiredRateLimitBucketsAt(db, { now: options.now });
     } catch {
       console.error("Rate-limit bucket cleanup failed");
     }
   }
 
-  if (exceeded) {
+  if (retryAfterSeconds !== null) {
     throw new ApiError("RATE_LIMITED", RATE_LIMITED_MESSAGE, { retryAfterSeconds });
   }
   return { checked: prepared.length, skipped };
 }
 
 /**
- * Delete at most `limit` (default and max 500) rows with `expires_at < now`,
- * oldest first, via a PK-keyed subquery. Returns the deleted count.
+ * Delete at most `limit` (default and max 500) rows with `expires_at < now()`,
+ * oldest first, via a PK-keyed subquery. Returns the deleted count. Must not
+ * run inside a transaction.
  */
 export async function deleteExpiredRateLimitBuckets(
   db: RateLimitDb,
+  options: { limit?: number } = {},
+): Promise<number> {
+  return deleteExpiredRateLimitBucketsAt(db, { limit: options.limit });
+}
+
+/** Tests only: cleanup with an injectable clock. */
+export async function deleteExpiredRateLimitBucketsAt(
+  db: RateLimitDb,
   options: { limit?: number; now?: Date } = {},
 ): Promise<number> {
+  assertNotTransaction(db);
   const limit = options.limit ?? CLEANUP_BATCH_MAX;
   assertPositiveInt("cleanup limit", limit, CLEANUP_BATCH_MAX);
   const now = nowExpr(options.now);

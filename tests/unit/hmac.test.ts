@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hmacHex, HashSecretValidationError, parseHashSecret } from "@/lib/hmac";
+import {
+  assertHashSecretConfigured,
+  hmacHex,
+  HashSecretValidationError,
+  parseHashSecret,
+} from "@/lib/hmac";
 
 const FAKE_SECRET = "unit-fake-nomi-hash-secret-0123456789abcdef";
 
@@ -85,5 +90,61 @@ describe("tracked .env.example", () => {
 
     expect(() => parseHashSecret(exampleSecret)).toThrow(HashSecretValidationError);
     expect(() => parseHashSecret(exampleSecret)).toThrow("must not be a placeholder");
+  });
+});
+
+describe("stronger secret validation", () => {
+  const STUBS = [
+    "ci-stub-hash-secret-not-for-production-0123456789abcdef",
+    "local-e2e-hash-secret-0123456789abcdef0123",
+    FAKE_SECRET,
+  ];
+
+  it("rejects whitespace anywhere", () => {
+    expect(() => parseHashSecret(" ".repeat(32))).toThrow(
+      "NOMI_HASH_SECRET must not contain whitespace",
+    );
+    expect(() => parseHashSecret(`${"abcdefghij0123456789".repeat(2)}\n`)).toThrow(/whitespace/);
+    expect(() => parseHashSecret("abcdefghij 0123456789abcdefghij0123456789")).toThrow(
+      /whitespace/,
+    );
+  });
+
+  it("rejects low-variety secrets but accepts a random hex secret", () => {
+    expect(() => parseHashSecret("a".repeat(32))).toThrow("NOMI_HASH_SECRET is too weak");
+    expect(() => parseHashSecret("abababababababababababababababab")).toThrow(/too weak/);
+    expect(() => parseHashSecret("9f86d081884c7d659a2feaa0c55ad015")).not.toThrow();
+  });
+
+  it("accepts stubs outside production and rejects them in production", () => {
+    for (const stub of STUBS) {
+      expect(() => parseHashSecret(stub)).not.toThrow();
+      expect(() => parseHashSecret(stub, { production: false })).not.toThrow();
+      expect(() => parseHashSecret(stub, { production: true })).toThrow(
+        "NOMI_HASH_SECRET must not be a test value in production",
+      );
+    }
+    expect(() =>
+      parseHashSecret("LOCAL-E2E-0123456789abcdef0123456789", { production: true }),
+    ).toThrow(/test value in production/);
+  });
+
+  it("hmacHex and assertHashSecretConfigured read NODE_ENV at call time", () => {
+    vi.stubEnv("NOMI_HASH_SECRET", FAKE_SECRET);
+    vi.stubEnv("NODE_ENV", "test");
+    expect(() => assertHashSecretConfigured()).not.toThrow();
+    expect(() => hmacHex("ns_a", "v")).not.toThrow();
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => assertHashSecretConfigured()).toThrow(/test value in production/);
+    expect(() => hmacHex("ns_a", "v")).toThrow(/test value in production/);
+    vi.stubEnv("NOMI_HASH_SECRET", "9f86d081884c7d659a2feaa0c55ad015");
+    expect(() => assertHashSecretConfigured()).not.toThrow();
+    vi.unstubAllEnvs();
+  });
+
+  it("assertHashSecretConfigured throws for a missing secret", () => {
+    vi.stubEnv("NOMI_HASH_SECRET", undefined);
+    expect(() => assertHashSecretConfigured()).toThrow("NOMI_HASH_SECRET is required");
+    vi.unstubAllEnvs();
   });
 });

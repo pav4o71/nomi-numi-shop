@@ -50,11 +50,21 @@ Run the available test commands:
   `pnpm test:ci`, DB-free
 - `test-support-cleanup.test.ts` derives every table from `@/db/schema` and
   fails if `TEST_DB_TABLE_ORDER` misses a table or violates a foreign key
-- `hmac.test.ts` and `rate-limit-foundation.test.ts` cover `NOMI_HASH_SECRET`
-  validation (missing, short, placeholder, including the tracked
-  `.env.example` value), namespace separation, the policy table, and the
-  limiter's null-key and transaction-type rules without a database. Unit
-  tests set a fixed fake secret with `vi.stubEnv`.
+- `hmac.test.ts` and `rate-limit-foundation.test.ts` run without a database.
+  They cover:
+  - `NOMI_HASH_SECRET` validation: missing, whitespace, short, placeholder
+    (including the tracked `.env.example` value), weak, and production test
+    values;
+  - namespace separation;
+  - IP normalisation;
+  - the frozen policy table;
+  - the limiter's key, transaction and stop-at-first-exceeded rules.
+
+  Unit tests set a fixed fake secret with `vi.stubEnv`.
+
+- `rate-limit-static.test.ts` fails if `src` outside `src/lib/rate-limit/`
+  imports anything but the `@/lib/rate-limit` index, which keeps the
+  test-only clock and randomness hooks internal
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets

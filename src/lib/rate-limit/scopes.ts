@@ -26,20 +26,25 @@ export type RateLimitPolicy = {
   keyKind: RateLimitKeyKind;
 };
 
-/** Upper bound so `date_bin` never sees month-length intervals. */
+/** Invariant (unit-tested): every policy window is an integer in [1, MAX_WINDOW_SECONDS]. */
 export const MAX_WINDOW_SECONDS = 86_400;
 
-export const RATE_LIMIT_POLICIES: Record<RateLimitScope, RateLimitPolicy> = {
-  newsletter_ip: { limit: 5, windowSeconds: 600, keyKind: "ip" },
-  contact_ip: { limit: 5, windowSeconds: 600, keyKind: "ip" },
-  confirm_ip: { limit: 5, windowSeconds: 600, keyKind: "ip" },
-  attribution_ip: { limit: 5, windowSeconds: 600, keyKind: "ip" },
-  newsletter_email: { limit: 3, windowSeconds: 3600, keyKind: "email" },
-  contact_email: { limit: 3, windowSeconds: 3600, keyKind: "email" },
-  coupon_session: { limit: 10, windowSeconds: 600, keyKind: "session" },
-  // Uses the coupon-attempt budget (10 / 10 min), not the 5 / 10 min capture-form
-  // IP default, so a shopper is never IP-limited below their session budget.
-  coupon_ip: { limit: 10, windowSeconds: 600, keyKind: "ip" },
-  review_customer: { limit: 5, windowSeconds: 3600, keyKind: "customer" },
-  public_global: { limit: 300, windowSeconds: 3600, keyKind: "endpoint" },
-};
+function policy(limit: number, windowSeconds: number, keyKind: RateLimitKeyKind) {
+  return Object.freeze({ limit, windowSeconds, keyKind }) satisfies RateLimitPolicy;
+}
+
+export const RATE_LIMIT_POLICIES: Readonly<Record<RateLimitScope, Readonly<RateLimitPolicy>>> =
+  Object.freeze({
+    newsletter_ip: policy(5, 600, "ip"),
+    contact_ip: policy(5, 600, "ip"),
+    confirm_ip: policy(5, 600, "ip"),
+    attribution_ip: policy(5, 600, "ip"),
+    newsletter_email: policy(3, 3600, "email"),
+    contact_email: policy(3, 3600, "email"),
+    coupon_session: policy(10, 600, "session"),
+    // Uses the coupon-attempt budget (10 / 10 min), not the 5 / 10 min capture-form
+    // IP default, so a shopper is never IP-limited below their session budget.
+    coupon_ip: policy(10, 600, "ip"),
+    review_customer: policy(5, 3600, "customer"),
+    public_global: policy(300, 3600, "endpoint"),
+  });

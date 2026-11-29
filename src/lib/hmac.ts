@@ -23,10 +23,22 @@ export class HashSecretValidationError extends Error {
 
 const NAMESPACE_PATTERN = /^[a-z][a-z0-9_]*$/;
 
-/** Validate a raw `NOMI_HASH_SECRET` value and return it unchanged. */
-export function parseHashSecret(value: string | undefined): string {
+const PRODUCTION_FORBIDDEN_MARKERS = ["not-for-production", "local-e2e-", "-fake-"] as const;
+const MIN_DISTINCT_CHARS = 10;
+
+/**
+ * Validate a raw `NOMI_HASH_SECRET` value and return it unchanged. With
+ * `production: true`, committed test/stub values are rejected as well.
+ */
+export function parseHashSecret(
+  value: string | undefined,
+  options: { production?: boolean } = {},
+): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new HashSecretValidationError("NOMI_HASH_SECRET is required");
+  }
+  if (/\s/.test(value)) {
+    throw new HashSecretValidationError("NOMI_HASH_SECRET must not contain whitespace");
   }
   if (value.length < 32) {
     throw new HashSecretValidationError("NOMI_HASH_SECRET must be at least 32 characters");
@@ -34,7 +46,30 @@ export function parseHashSecret(value: string | undefined): string {
   if (isPlaceholderSecret(value)) {
     throw new HashSecretValidationError("NOMI_HASH_SECRET must not be a placeholder value");
   }
+  if (new Set(value).size < MIN_DISTINCT_CHARS) {
+    throw new HashSecretValidationError("NOMI_HASH_SECRET is too weak");
+  }
+  if (options.production) {
+    const lower = value.toLowerCase();
+    if (PRODUCTION_FORBIDDEN_MARKERS.some((marker) => lower.includes(marker))) {
+      throw new HashSecretValidationError(
+        "NOMI_HASH_SECRET must not be a test value in production",
+      );
+    }
+  }
   return value;
+}
+
+function readSecret(): string {
+  // Read at call time, never at module load.
+  return parseHashSecret(process.env.NOMI_HASH_SECRET, {
+    production: process.env.NODE_ENV === "production",
+  });
+}
+
+/** Throws unless `NOMI_HASH_SECRET` is configured and valid (same rules as `hmacHex`). */
+export function assertHashSecretConfigured(): void {
+  readSecret();
 }
 
 /**
@@ -46,6 +81,6 @@ export function hmacHex(namespace: string, value: string): string {
   if (!NAMESPACE_PATTERN.test(namespace)) {
     throw new Error("hmacHex namespace must match ^[a-z][a-z0-9_]*$");
   }
-  const secret = parseHashSecret(process.env.NOMI_HASH_SECRET);
+  const secret = readSecret();
   return createHmac("sha256", secret).update(`${namespace}:${value}`).digest("hex");
 }
