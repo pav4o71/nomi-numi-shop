@@ -57,33 +57,36 @@ Each row is one narrowly scoped branch and one PR, delivered in this order. A
 row with a migration starts only after every earlier migration-bearing row is
 merged into `main` (§3 rule 2). The human owner merges every PR.
 
-| #   | Step  | Branch                                  | Migration | Section | Depends on                |
-| --- | ----- | --------------------------------------- | --------- | ------- | ------------------------- |
-| 1   | S1-1  | `chore/ui-primitives-test-env`          | no        | §2.2    | —                         |
-| 2   | F1    | `chore/shared-admin-foundation`         | no        | §8.1    | S1-1                      |
-| 3   | F2    | `chore/test-support-foundation`         | no        | §8.2    | —                         |
-| 4   | F3    | `feature/rate-limit-foundation`         | yes       | §8.3    | F1, F2                    |
-| 5   | S1-2  | `feature/client-api-layer`              | no        | §2.2    | S1-1                      |
-| 6   | S1-3  | `feature/cart-account-ui-refactor`      | no        | §2.2    | S1-2                      |
-| 7   | S1-4  | `feature/storefront-polish`             | no        | §2.2    | S1-1                      |
-| 8   | S1-5  | `fix/cart-timestamptz`                  | yes       | §2.2    | F2                        |
-| 9   | S1-6  | `docs/promotions-reviews-cms-contracts` | no        | §2.2    | owner approval (O-2)      |
-| 10  | S1-7  | `feature/promotions-core`               | yes       | §2.2    | S1-6, F1, F3              |
-| 11  | S1-8  | `feature/promotions-admin-ui`           | no        | §2.2    | S1-7, S1-3                |
-| 12  | S1-9  | `feature/reviews-v1`                    | yes       | §2.2    | S1-6, F1, F3              |
-| 13  | S1-10 | `feature/cms-content-v1`                | yes       | §2.2    | S1-6, F1                  |
-| 14  | F4    | `feature/order-recipient-snapshot`      | yes       | §8.4    | S1-7                      |
-| 15  | F5    | `feature/admin-orders`                  | no        | §8.5    | F4                        |
-| 16  | CRM-A | `feature/crm-a-audit-activity`          | yes       | §9.1    | F5                        |
-| 17  | CRM-B | `feature/crm-b-customer-360`            | yes       | §9.2    | CRM-A                     |
-| 18  | CRM-C | `feature/crm-c-leads-capture`           | yes       | §9.3    | CRM-B, F3                 |
-| 19  | CRM-D | `feature/crm-d-attribution`             | yes       | §9.4    | CRM-C, S1-7               |
-| 20  | CRM-E | `feature/crm-e-suppliers`               | yes       | §9.5    | CRM-A                     |
-| 21  | CRM-F | `feature/crm-f-purchase-orders`         | yes       | §9.6    | CRM-E                     |
-| 22  | CRM-G | `feature/crm-g-fulfillment-dropship`    | yes       | §9.7    | CRM-E, F4, F5, O-1        |
-| 23  | CRM-H | `feature/crm-h-segments-export`         | yes       | §9.8    | CRM-B, CRM-C, CRM-D       |
-| 24  | CRM-I | `feature/crm-i-dashboard`               | no        | §9.9    | CRM-B … CRM-G             |
-| 25  | CRM-J | `feature/crm-j-privacy-tools`           | yes       | §9.10   | CRM-B, C, D, G (with O-1) |
+| #   | Step   | Branch                                   | Migration | Section  | Depends on           |
+| --- | ------ | ---------------------------------------- | --------- | -------- | -------------------- |
+| 1   | S1-1   | `chore/ui-primitives-test-env`           | no        | §2.2     | —                    |
+| 2   | F1     | `chore/shared-admin-foundation`          | no        | §8.1     | S1-1                 |
+| 3   | F2     | `chore/test-support-foundation`          | no        | §8.2     | —                    |
+| 4   | F3     | `feature/rate-limit-foundation`          | yes       | §8.3     | F1, F2               |
+| 5   | S1-2   | `feature/client-api-layer`               | no        | §2.2     | S1-1                 |
+| 6   | S1-3   | `feature/cart-account-ui-refactor`       | no        | §2.2     | S1-2                 |
+| 7   | S1-4   | `feature/storefront-polish`              | no        | §2.2     | S1-1                 |
+| 8   | S1-5   | `fix/cart-timestamptz`                   | yes       | §2.2     | F2                   |
+| 9   | S1-6   | `docs/promotions-reviews-cms-contracts`  | no        | §2.2     | owner approval (O-2) |
+| 10  | S1-7   | `feature/promotions-core`                | yes       | §2.2     | S1-6, F1, F3         |
+| 11  | S1-8   | `feature/promotions-admin-ui`            | no        | §2.2     | S1-7, S1-3           |
+| 12  | S1-9   | `feature/reviews-v1`                     | yes       | §2.2     | S1-6, F1, F3         |
+| 13  | S1-10  | `feature/cms-content-v1`                 | yes       | §2.2     | S1-6, F1             |
+| 14  | F4     | `feature/order-recipient-snapshot`       | yes       | §8.4     | S1-7                 |
+| 15  | F5     | `feature/admin-orders`                   | no        | §8.5     | F4                   |
+| 16  | CRM-A  | `feature/crm-a-audit-activity`           | yes       | §9.1     | F5                   |
+| 17  | CRM-B  | `feature/crm-b-customer-360`             | yes       | §9.2     | CRM-A                |
+| 18  | CRM-C  | `feature/crm-c-leads-capture`            | yes       | §9.3     | CRM-B, F3            |
+| 19  | CRM-D  | `feature/crm-d-attribution`              | yes       | §9.4     | CRM-C, S1-7          |
+| 20  | CRM-E  | `feature/crm-e-suppliers`                | yes       | §9.5     | CRM-A                |
+| 21  | CRM-F  | `feature/crm-f-purchase-orders`          | yes       | §9.6     | CRM-E                |
+| 22  | CRM-G  | `feature/crm-g-fulfillment-dropship`     | yes       | §9.7     | CRM-E, F4, F5        |
+| 23  | CRM-G2 | `feature/crm-g2-fulfillment-transitions` | no        | §7, §9.7 | CRM-G, O-1 closed    |
+| 24  | CRM-H  | `feature/crm-h-segments-export`          | yes       | §9.8     | CRM-B, CRM-C, CRM-D  |
+| 25  | CRM-I  | `feature/crm-i-dashboard`                | no        | §9.9     | CRM-B … CRM-G        |
+| 26  | CRM-J  | `feature/crm-j-privacy-tools`            | yes       | §9.10    | CRM-B, C, D, G2      |
+
+CRM-G2 folds into CRM-G (one PR) if O-1 is closed before CRM-G starts.
 
 Rows without a migration may be reordered by the coordinator when that removes
 waiting time without creating rework; migration-bearing rows keep this order.
@@ -117,7 +120,8 @@ TIME ZONE 'UTC'` (documented in the PR); expiry regression test.
   payment failure or expiry, zero-total policy), duplicate-review policy,
   typed CMS blocks.
 - **S1-7 (rewrite):** promotions schema plus `promotion_redemptions` (unique
-  order), integer engine, atomic usage claim inside the order transaction,
+  `(order_id, promotion_id)`; a one-per-order constraint only if S1-6 forbids
+  stacking), integer engine, atomic usage claim inside the order transaction,
   release on failure/expiry, cart PATCH, coupon rate limiting (F3). Introduces
   a single `CheckoutRequest` object for `createOrderFromCart` that later steps
   extend (D-29).
@@ -143,20 +147,21 @@ The PR of each step amends these documents; the owner approves the amendment
 by merging that PR. Every migration-bearing step also updates the migration
 list in `docs/DATABASE.md` §4.
 
-| Step  | Amends                                                                                                                                        |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1    | `COMMERCE_RULES.md` §14 (valid-order predicate, D-11); `AUTH.md` protected-surface notes (page-level admin guards, D-05)                      |
-| F3    | `SECURITY.md` §11 (rate-limit implementation, D-13)                                                                                           |
-| S1-6  | new promotions/reviews/CMS contract sections; `CHECKOUT.md` §1, §4, §6–7 (discount in totals, promo in fingerprint, redemption claim/release) |
-| F4    | `CHECKOUT.md` §1, §3, §4 (recipient/shipping snapshot, fingerprint, retry comparison)                                                         |
-| F5    | `CHECKOUT.md` §5 (admin order read access, admin overdue-reservation sweep)                                                                   |
-| CRM-A | `SECURITY.md` §12 (audit implementation)                                                                                                      |
-| CRM-C | `CHECKOUT.md` §1 (optional marketing opt-in recorded through a consent port after order creation)                                             |
-| CRM-D | `CHECKOUT.md` §3 (attribution write inside the order transaction, in a savepoint)                                                             |
-| CRM-E | `STORE_CATALOG.md` §7 and §16 (`fulfillment_mode`, dropship allocation, D-19)                                                                 |
-| CRM-F | `STORE_CATALOG.md` §7 (purchase-order receipt movements, D-27)                                                                                |
-| CRM-G | `CHECKOUT.md` §7, `COMMERCE_RULES.md` §8, `STORE_CATALOG.md` §8 (fulfillment transitions, shipments)                                          |
-| CRM-J | `AUTH.md` (erasure modifies Better Auth `user`/`session`/`account`/`verification` rows outside Better Auth); `SECURITY.md` §12                |
+| Step   | Amends                                                                                                                                        |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1     | `COMMERCE_RULES.md` §14 (valid-order predicate, D-11); `AUTH.md` protected-surface notes (page-level admin guards, D-05)                      |
+| F3     | `SECURITY.md` §11 (rate-limit implementation, D-13)                                                                                           |
+| S1-6   | new promotions/reviews/CMS contract sections; `CHECKOUT.md` §1, §4, §6–7 (discount in totals, promo in fingerprint, redemption claim/release) |
+| F4     | `CHECKOUT.md` §1, §3, §4 (recipient/shipping snapshot, fingerprint, retry comparison)                                                         |
+| F5     | `CHECKOUT.md` §5 (admin order read access, admin overdue-reservation sweep)                                                                   |
+| CRM-A  | `SECURITY.md` §12 (audit implementation)                                                                                                      |
+| CRM-C  | `CHECKOUT.md` §1 (optional marketing opt-in recorded through a consent port after order creation)                                             |
+| CRM-D  | `CHECKOUT.md` §3 (attribution write inside the order transaction, in a savepoint)                                                             |
+| CRM-E  | `STORE_CATALOG.md` §7 and §16 (`fulfillment_mode`, dropship allocation, D-19)                                                                 |
+| CRM-F  | `STORE_CATALOG.md` §7 (purchase-order receipt movements, D-27)                                                                                |
+| CRM-G  | `STORE_CATALOG.md` §8 (shipments attached to orders and line items, dropship forwards)                                                        |
+| CRM-G2 | `CHECKOUT.md` §7, `COMMERCE_RULES.md` §8 (the order/fulfillment state machine as approved under O-1)                                          |
+| CRM-J  | `AUTH.md` (erasure modifies Better Auth `user`/`session`/`account`/`verification` rows outside Better Auth); `SECURITY.md` §12                |
 
 ---
 
@@ -255,9 +260,11 @@ Entries marked _provisional_ await the owner decision named in them.
   `requireAdminPage(await headers(), path)` itself; F1 retrofits existing
   catalog admin pages and adds a static test. _Reason:_ layout-only guards can
   be skipped by partial rendering (security audit; not runtime-reproduced).
-- **D-06 — Executors.** Repositories and services accept an optional executor
-  (`db` or `tx`) as their last argument; code running inside a transaction
-  never calls `getRuntimeDb()`. _Reason:_ `src/db/runtime.ts` uses `max: 1`; a
+- **D-06 — Executors.** Writes that must join the caller's transaction (audit,
+  activity, attribution and similar helpers) take a required executor (`db` or
+  `tx`) as their first argument; other repository and service methods accept
+  an optional executor as their last argument. Code running inside a
+  transaction never calls `getRuntimeDb()`. _Reason:_ `src/db/runtime.ts` uses `max: 1`; a
   nested acquisition deadlocks the pool (security audit).
 - **D-07 — Errors.** Body `{code, message, issues}`; codes `INVALID_INPUT` 400,
   `NOT_FOUND` 404, `CONFLICT` / `INVALID_TRANSITION` / `IDEMPOTENCY_CONFLICT` /
@@ -310,7 +317,7 @@ Entries marked _provisional_ await the owner decision named in them.
   production double opt-in is blocked until then (Mailpit locally). _Reason:_
   best evidence of consent; §18 must not be resolved silently.
 - **D-18 — Consent evidence.** Append-only `marketing_consents` keyed by
-  `email_hash = HMAC(CRM_HASH_SECRET, email)`, with policy version,
+  `email_hash = HMAC(NOMI_HASH_SECRET, email)` (introduced in F3), with policy version,
   consent-text key, method and `ip_hash` only. After erasure the hash remains
   as proof and suppression. _Reason:_ evidence without excess PII.
 - **D-19 — Dropship stock.** Supplier-allocated stock lives in the existing
@@ -335,8 +342,8 @@ Entries marked _provisional_ await the owner decision named in them.
   inventory valuation. Only good units are received into stock; damage is
   noted on the receipt. _Reason:_ owner time is the constraint at ~500
   orders/month.
-- **D-24 — Fulfillment transitions.** Ship in CRM-G only after the owner
-  approves §7. Cancelling paid orders stays disabled until refund rules exist
+- **D-24 — Fulfillment transitions.** Ship in CRM-G2, only after O-1 is closed
+  (approval of §7). Cancelling paid orders stays disabled until refund rules exist
   (`COMMERCE_RULES.md` §15). Order status never changes automatically from
   shipment data. _Reason:_ `COMMERCE_RULES.md` §8 requires an approved state
   machine.
@@ -361,18 +368,30 @@ Entries marked _provisional_ await the owner decision named in them.
 
 ## 5. Owner decisions (open)
 
-| ID   | Decision                                                                                                                                                                   | Needed before                                   |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| O-1  | Approve the order/fulfillment state machine in §7                                                                                                                          | CRM-G status transitions; CRM-J                 |
-| O-2  | Approve promotions v1 rules, duplicate-review policy, typed CMS blocks (S1-6)                                                                                              | S1-7, S1-9, S1-10                               |
-| O-3  | Retention periods: unconfirmed leads, inactive leads, contact messages, inactive customers, audit events, consent IP data, attribution (nothing auto-purges until decided) | automatic purge jobs                            |
-| O-4  | Privacy policy rewrite, consent wording and `policy_version` (with a lawyer); engineering uses placeholders marked `NEEDS LEGAL REVIEW`                                    | production launch of CRM-C/CRM-D                |
-| O-5  | Sharing customer addresses with suppliers (policy disclosure, supplier agreements)                                                                                         | production use of dropship forwarding           |
-| O-6  | Transactional/marketing email provider (`PROJECT_PLAN.md` §18)                                                                                                             | production double opt-in; CRM-H campaign export |
-| O-7  | Designated privacy contact / DPO and monitored privacy mailbox                                                                                                             | production launch                               |
-| O-8  | Admin MFA before launch                                                                                                                                                    | Phase 12 hardening                              |
-| O-9  | Trusted proxy / client-IP source (Phase 13 topology); until decided, IP buckets are skipped                                                                                | IP-based rate limiting                          |
-| O-10 | Whether erasure may proceed for valid orders stuck undelivered (e.g. after a fixed number of days), keeping the order as an accounting record                              | CRM-J                                           |
+| ID   | Decision                                                                                                                                                                   | Needed before                                                         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| O-1  | Approve the order/fulfillment state machine in §7                                                                                                                          | CRM-G2; CRM-J                                                         |
+| O-2  | Approve promotions v1 rules, duplicate-review policy, typed CMS blocks (S1-6)                                                                                              | S1-7, S1-9, S1-10                                                     |
+| O-3  | Retention periods: unconfirmed leads, inactive leads, contact messages, inactive customers, audit events, consent IP data, attribution (nothing auto-purges until decided) | automatic purge jobs                                                  |
+| O-4  | Privacy policy rewrite, consent wording and `policy_version` (with a lawyer); engineering uses placeholders marked `NEEDS LEGAL REVIEW`                                    | production launch of CRM-C/CRM-D                                      |
+| O-5  | Sharing customer addresses with suppliers (policy disclosure, supplier agreements)                                                                                         | production use of dropship forwarding                                 |
+| O-6  | Transactional/marketing email provider (`PROJECT_PLAN.md` §18)                                                                                                             | production double opt-in; CRM-H campaign export                       |
+| O-7  | Designated privacy contact / DPO and monitored privacy mailbox                                                                                                             | production launch                                                     |
+| O-8  | Admin MFA before launch                                                                                                                                                    | Phase 12 hardening                                                    |
+| O-9  | Trusted proxy / client-IP source (Phase 13 topology); until decided, IP buckets are skipped                                                                                | IP-based rate limiting; production launch of public capture endpoints |
+| O-10 | Whether erasure may proceed for valid orders stuck undelivered (e.g. after a fixed number of days), keeping the order as an accounting record                              | CRM-J                                                                 |
+
+An O-item is closed only by a reviewed docs change, merged by the owner, that
+records the decision in §4 and removes the item from this table. Steps gated
+on an O-item start only after that merge; informal statements do not close an
+item.
+
+Production launch of the public capture forms (CRM-C) and attribution (CRM-D)
+also requires either CRM-J or a documented manual data-subject-request
+procedure, so that access and erasure requests can be honoured from day one.
+Until O-9 is closed, a single client could exhaust the per-endpoint global
+bucket and block the public forms for everyone; this is accepted for local
+and pre-launch use only.
 
 Questions for a lawyer are listed in §10.3.
 
@@ -387,8 +406,9 @@ Questions for a lawyer are listed in §10.3.
 - `src/checkout/{admin,fulfillment}` for admin order reads, shipments and
   fulfillment transitions (customers read their own shipments through
   checkout)
-- shared: `src/lib/{ids,list-query,rate-limit,hmac,csv,http}.ts`,
-  `src/db/types.ts`, the valid-order predicate in `src/checkout/valid-order.ts`
+- shared: `src/lib/{ids,list-query,hmac,csv}.ts`, `src/lib/rate-limit/`,
+  `src/lib/http/`, `src/db/types.ts`, the valid-order predicate in
+  `src/checkout/valid-order.ts`
 - Dependency direction: `procurement` and `crm` may import checkout and
   catalog services; `src/catalog/public/**`, storefront pages and checkout
   never import `src/crm` or `src/procurement`. Exceptions are injected ports
@@ -427,16 +447,18 @@ tables carry only `created_at` or `occurred_at` · enums are text with
 
 - PII lives only in `user`, `session.ip_address`/`session.user_agent`,
   `verification`, `customer_addresses`, `orders` (including the F4 snapshot),
-  `leads`, `lead_messages`, `crm_notes`, the `email_normalized` columns of the
+  `order_shipments.tracking_number`/`tracking_url`, reviews (S1-9: title,
+  body, images), `leads`, `lead_messages`, `crm_notes`,
+  `dropship_forwards.issue_notes`, the `email_normalized` columns of the
   consent tables, and supplier contact fields.
 - Audit and activity `metadata` may contain only ids, enum values, counts,
   money with currency and field names — never names, emails, phones,
   addresses, message bodies or search terms. Typed per-action metadata
   builders plus a unit test scanning for email/phone patterns enforce this.
-- `CRM_HASH_SECRET` (server-only, ≥ 32 chars, stable; rotation breaks consent
-  lookups) feeds `hmacHex(namespace, value)` for `email_hash`, `ip_hash` and
-  rate-limit keys. Only the variable name with a placeholder is added to
-  `.env.example`.
+- `NOMI_HASH_SECRET` (introduced in F3; server-only, ≥ 32 chars, stable;
+  rotation breaks consent lookups and rate-limit keys) feeds
+  `hmacHex(namespace, value)` for `email_hash`, `ip_hash` and rate-limit keys.
+  Only the variable name with a placeholder is added to `.env.example`.
 - Logs never contain query strings, emails, or message bodies.
 - Emails never appear in admin URLs; guest buyers are addressed by an anchor
   order id.
@@ -481,7 +503,7 @@ Existing transitions from `docs/CHECKOUT.md` §7 are unchanged:
 | payment failed         | cancelled    | failed         | cancelled          |
 | expired before payment | cancelled    | failed         | cancelled          |
 
-Proposed admin transitions (CRM-G), allowed only when `order_status =
+Proposed admin transitions (CRM-G2), allowed only when `order_status =
 'confirmed'` and `payment_status = 'paid'`:
 
 | From fulfillment | To         | Requirements                                                                   | Side effects                                             |
@@ -542,7 +564,8 @@ Agents: `nomi-qa` → `nomi-reviewer`.
 - One shared TEST cleanup helper with a single foreign-key-ordered table list,
   adopted by every `*-local.test.ts` suite; each later schema step appends its
   tables there.
-- Update the stale suite lists in `docs/TESTING.md` and `docs/WORKFLOWS.md`.
+- The coordinator updates the stale suite lists in `docs/TESTING.md` and
+  `docs/WORKFLOWS.md` in the same PR (docs lane).
 
 ### 8.3 F3 — Rate-limiting foundation (`feature/rate-limit-foundation`)
 
@@ -557,10 +580,23 @@ Agents: `nomi-db-engineer` → `nomi-commerce-backend` → `nomi-qa` →
 `expires_at` timestamptz NN · PK `(scope, key_hash, window_start)` ·
 `_expires_idx (expires_at)`.
 
-- Increment: `INSERT … VALUES ($scope, $key, date_bin($window, now(),
-'epoch'), 1, $expires) ON CONFLICT (scope, key_hash, window_start) DO UPDATE
-SET hits = rate_limit_buckets.hits + 1 RETURNING hits` (valid candidate row
-  per `02-database-safety.md`). Over limit → `RATE_LIMITED`.
+- Hashing: `src/lib/hmac.ts` exports `hmacHex(namespace, value)`. Server-only
+  env parsing validates `NOMI_HASH_SECRET`; if it is missing or shorter than 32
+  characters the helper throws and callers fail closed (the request is
+  refused) — never a default value, never a skipped limiter. `.env.example`
+  gets the variable name with a placeholder only; local TEST and portable CI
+  tests use a fixed, clearly fake test value set in the test setup.
+- Increment (valid candidate row per `02-database-safety.md`; over limit →
+  `RATE_LIMITED`):
+
+  ```sql
+  INSERT INTO rate_limit_buckets (scope, key_hash, window_start, hits, expires_at)
+  VALUES ($scope, $key, date_bin($window, now(), 'epoch'), 1, $expires)
+  ON CONFLICT (scope, key_hash, window_start)
+  DO UPDATE SET hits = rate_limit_buckets.hits + 1
+  RETURNING hits;
+  ```
+
 - Keys are `hmacHex` values (§6.4); raw IPs and emails are never stored.
 - When the client IP is unknown (until O-9), IP buckets are skipped; session,
   email, customer and global buckets still apply.
@@ -569,7 +605,8 @@ SET hits = rate_limit_buckets.hits + 1 RETURNING hits` (valid candidate row
   attempts 10 / 10 min per session, review creation 5 / h per customer,
   global 300 / h per endpoint.
 - Tests: N parallel hits counted exactly, window rollover, skip-IP behaviour,
-  bounded cleanup, keys contain no raw values.
+  bounded cleanup, keys contain no raw values, missing/short secret fails
+  closed.
 
 ### 8.4 F4 — Order recipient and shipping snapshot (`feature/order-recipient-snapshot`)
 
@@ -768,7 +805,9 @@ Public endpoints (no auth; JSON; same-origin; honeypot field `website`
 returns the same 202 and stores nothing; rate limited via F3):
 
 - `POST /api/crm/newsletter {email, country?, policyVersion, website}` →
-  always 202 `{status: 'check_email'}` (no enumeration). One transaction:
+  always 202 `{status: 'check_email'}` (no enumeration). The server records its
+  own current policy version and consent-text key; a client `policyVersion`
+  that differs is rejected with `INVALID_INPUT` (stale form). One transaction:
   upsert open lead, insert `pending` consent and confirmation unless already
   granted. After commit, send the double opt-in email through `EmailProvider`;
   failure is logged without PII.
@@ -785,7 +824,8 @@ orderReference?, marketingOptIn?, website}` → 202; upserts an open lead
   double opt-in; optional owner notification contains only an admin link.
 - Checkout opt-in: an unticked box at checkout. Checkout passes the choice to
   the injected `CheckoutConsentWriter` only after the order transaction
-  commits; it creates a `checkout_opt_in` lead (if none is open) and starts
+  commits and only when the order was newly created (never on an idempotent
+  replay); it creates a `checkout_opt_in` lead (if none is open) and starts
   double opt-in. A failure never affects the order. Amends `CHECKOUT.md` §1.
 - `/contact` gets a client form; the footer gets a newsletter form. All forms
   show a just-in-time notice (§10.1).
@@ -815,7 +855,9 @@ Tests: validators, honeypot stores nothing, tampered HMAC rejected, one-click
 unsubscribe form POST, transition matrix, concurrent dedupe, single-use token
 under concurrency, consent latest-state, idempotent reconcile, checkout
 succeeds when the consent writer fails, e2e signup → Mailpit confirm → admin
-sees `granted`, contact creates a lead, sixth rapid submission → 429.
+sees `granted`, contact creates a lead, fourth rapid submission for the same
+email → 429 (email bucket; IP buckets are skipped until O-9), stale
+`policyVersion` rejected.
 
 ### 9.4 CRM-D — Attribution and consent banner
 
@@ -1012,10 +1054,11 @@ consistent, e2e partial then full receipt raises on-hand.
 
 ### 9.7 CRM-G — Fulfillment and dropship
 
-Order fulfillment transitions per §7 ship only after owner approval (O-1). If
-not approved when this step starts, it ships forwards and shipments without
-changing `orders.fulfillment_status` and shows a derived status instead; the
-transitions follow in a small later step.
+CRM-G ships shipments, dropship forwards and the queue without changing
+`orders.fulfillment_status`; the admin sees a derived status. The §7
+transitions (`transitionFulfillment`) ship in **CRM-G2** after O-1 is closed,
+together with the `CHECKOUT.md` §7 / `COMMERCE_RULES.md` §8 amendments. If O-1
+is closed before CRM-G starts, CRM-G2 folds into CRM-G.
 
 Checkout module (`src/checkout/fulfillment/`, schema in the checkout schema
 file):
@@ -1060,9 +1103,9 @@ orderItemIds})` (409 on duplicates or foreign items), `getForward`,
 trackingNumber, trackingUrl?})` (calls the checkout shipment service),
 `cancel` (deactivates lines), `recordIssue`; checkout fulfillment
 `addOwnedShipment(actor, orderId, {orderItemIds, carrier, …})`,
-`markShipmentDelivered(actor, shipmentId)`, `transitionFulfillment(actor,
-orderId, {to, expectedStatus})` (after O-1). Shipment writes lock the order
-row. Supplier archive check for open forwards.
+`markShipmentDelivered(actor, shipmentId)`; in CRM-G2
+`transitionFulfillment(actor, orderId, {to, expectedStatus})`. Shipment writes
+lock the order row. Supplier archive check for open forwards.
 
 Routes: `/admin/fulfillment` (queue), `/admin/fulfillment/forwards/[id]`
 (copyable/printable packing sheet), order detail fulfillment panel. API:
@@ -1070,22 +1113,25 @@ Routes: `/admin/fulfillment` (queue), `/admin/fulfillment/forwards/[id]`
 and
 `/api/admin/orders/[id]/{shipments,shipments/[shipmentId]/delivered,fulfillment}`.
 
-Audit: `dropship_forward.*`, `shipment.created`, `shipment.delivered`,
-`order.fulfillment_changed {from, to}`. Activity on order and customer:
-`dropship.forwarded`, `order.shipped {carrier}`, `order.delivered`.
+Audit: `dropship_forward.*`, `shipment.created`, `shipment.delivered`, and in
+CRM-G2 `order.fulfillment_changed {from, to}`. Activity on order and
+customer: `dropship.forwarded`, `shipment.created {carrier}`, and in CRM-G2
+`order.shipped`, `order.delivered`.
 
-Amends `CHECKOUT.md` §7, `COMMERCE_RULES.md` §8, `STORE_CATALOG.md` §8.
+CRM-G amends `STORE_CATALOG.md` §8; CRM-G2 amends `CHECKOUT.md` §7 and
+`COMMERCE_RULES.md` §8.
 
 Edge cases: an order cancelled after forwarding is flagged for manual
 supplier action; variant mode changes after the sale are not snapshotted;
 split quantities, replacement shipments and supplier email automation are
 deferred.
 
-Tests: concurrent `createForward` yields one forward; cancel re-queues;
-unpaid/cancelled orders excluded; shipment coverage rule; transition matrix
-and `expectedStatus`; `delivered` sets `completed`; status never changes
-without an admin transition; customer sees own tracking only; e2e queue →
-forward → sent → shipped → delivered.
+Tests (CRM-G): concurrent `createForward` yields one forward; cancel
+re-queues; unpaid/cancelled orders excluded; one shipment per order item;
+order status never changes from shipment data; customer sees own tracking
+only; e2e queue → forward → sent → shipped. Tests (CRM-G2): transition matrix
+and `expectedStatus`; shipment coverage rule for `shipped`; all shipments
+delivered for `delivered`, which sets `completed`; e2e through `delivered`.
 
 ### 9.8 CRM-H — Segments and CSV export
 
@@ -1158,8 +1204,7 @@ e2e dashboard renders.
 
 ### 9.10 CRM-J — Privacy tools
 
-Depends on O-1 being approved and CRM-G transitions having shipped, so orders
-can reach `delivered`.
+Depends on CRM-G2 (O-1 closed), so orders can reach `delivered`.
 
 - **`privacy_requests`**: `id` · `type` NN IN (`export`, `erasure`) · `status`
   NN ='received' IN (`received`, `verified`, `completed`, `rejected`) ·
@@ -1187,12 +1232,15 @@ Erasure (verified request, one idempotent transaction):
 3. Delete addresses, wishlists, carts, tag assignments, pending confirmations.
 4. Orders kept for accounting: email → `erased+<orderId>@invalid.invalid`,
    recipient/shipping snapshot cleared except country, `pii_erased_at` set,
-   guest capabilities deleted; items and amounts untouched; shipment tracking
-   numbers cleared, carriers kept.
-5. Leads anonymised; messages redacted; notes redacted.
+   guest capabilities deleted; items and amounts untouched; shipment
+   `tracking_number` and `tracking_url` cleared, carriers kept; dropship
+   `issue_notes` cleared (`supplier_order_reference` kept as an accounting
+   reference).
+5. Leads: `name` NULL, `email_normalized` → `erased+<leadId>@invalid.invalid`,
+   `anonymised_at` set; messages redacted; notes redacted.
 6. Consents: `email_normalized` nulled, hash kept, `withdrawn` row appended
    with method `privacy_erasure` (suppression).
-7. Reviews unpublished.
+7. Reviews unpublished, with title, body and images redacted.
 8. Activity and audit untouched (no PII); append `privacy.anonymised` and
    `privacy.erasure_completed {counts}`; mark the request completed with a
    conditional update. The result lists manual follow-ups (e.g. supplier
