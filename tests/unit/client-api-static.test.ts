@@ -26,9 +26,11 @@ function runtimeSpecifiers(source: string): string[] {
   return out;
 }
 
-const apiAllowed = (s: string) => /^\.\/[\w./-]+$/.test(s);
+const hasDotDot = (s: string) => /(^|\/)\.\.(\/|$)/.test(s);
+const apiAllowed = (s: string) => !hasDotDot(s) && /^\.\/[\w./-]+$/.test(s);
 const clientAllowed = (s: string) =>
-  ["react", "zustand", "swr", "@/lib/api"].includes(s) || s.startsWith("@/lib/api/");
+  !hasDotDot(s) &&
+  (["react", "zustand", "swr", "@/lib/api"].includes(s) || s.startsWith("@/lib/api/"));
 
 describe("client API static checks (runtime-import allowlist)", () => {
   it("has files to check", () => {
@@ -59,7 +61,15 @@ describe("client API static checks (runtime-import allowlist)", () => {
     ]);
     expect(runtimeSpecifiers(`import type { PublicCart } from "@/cart/public";`)).toEqual([]);
     expect(runtimeSpecifiers(`import { type A } from "@/db/schema";`)).toEqual(["@/db/schema"]);
-    for (const bad of ["../x", "server-only", "node:fs", "@/lib/http", "@/db/schema"]) {
+    for (const bad of [
+      "../x",
+      "server-only",
+      "node:fs",
+      "@/lib/http",
+      "@/db/schema",
+      "./../../db/runtime",
+      "@/lib/api/../../db/runtime",
+    ]) {
       expect(apiAllowed(bad)).toBe(false);
       expect(clientAllowed(bad)).toBe(false);
     }

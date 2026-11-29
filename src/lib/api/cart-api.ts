@@ -6,11 +6,8 @@ export type { PublicCart };
 
 /** SWR fetcher. Throws on non-OK or a non-object body so SWR records an error. */
 export async function fetchCart(): Promise<PublicCart> {
-  const result = await apiRequest<PublicCart>(apiPath("cart"));
+  const result = await apiRequest<PublicCart>(apiPath("cart"), { expectObject: true });
   if (!result.ok) throw new Error(`Cart request failed (${result.status}): ${result.message}`);
-  if (typeof result.data !== "object" || result.data === null) {
-    throw new Error("Cart request returned an invalid body");
-  }
   return result.data;
 }
 

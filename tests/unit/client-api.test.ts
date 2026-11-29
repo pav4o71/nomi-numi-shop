@@ -184,6 +184,8 @@ describe("error mapping", () => {
   it("2xx with an empty or non-JSON body", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     await expect(fetchCart()).rejects.toThrow();
+    fetchMock.mockResolvedValueOnce(new Response("[]", { status: 200 }));
+    await expect(fetchCart()).rejects.toThrow();
     for (const body of [null, "<html></html>", "[]"]) {
       fetchMock.mockResolvedValueOnce(new Response(body, { status: 200 }));
       expect(await addCartItem("v1", 1)).toMatchObject({ ok: false, status: 200, kind: "server" });
