@@ -96,19 +96,11 @@ The `pnpm test:ci` command runs all portable unit tests that don't
 require the workstation's canonical repository root or local Docker
 resources.
 
-It excludes path-locked tests like:
-
-- `database-safety.test.ts`
-- `drizzle-foundation.test.ts`
-- `email-local-safety.test.ts`
-- `auth-first-admin-bootstrap-local.test.ts`
-- `catalog-schema-local.test.ts`
-- `catalog-domain-local.test.ts`
-- `catalog-fixtures-local.test.ts`
-- `catalog-factories-local.test.ts`
-- `catalog-public-local.test.ts`
-
-These path-locked tests run locally with `pnpm test` but are skipped in CI.
+It excludes `database-safety.test.ts`, `drizzle-foundation.test.ts` and
+every `tests/unit/**/*local*.test.ts` file (see the `test:ci` script in
+`package.json`; the current list of local suites is in `docs/TESTING.md`
+§2). These path-locked tests run locally with `pnpm test` but are skipped
+in CI.
 
 ---
 

@@ -48,6 +48,8 @@ Run the available test commands:
 - Safe for CI without owned infrastructure
 - `ui-primitives.test.tsx` (jsdom component tests) is portable: included in
   `pnpm test:ci`, DB-free
+- `test-support-cleanup.test.ts` derives every table from `@/db/schema` and
+  fails if `TEST_DB_TABLE_ORDER` misses a table or violates a foreign key
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets
@@ -76,6 +78,44 @@ Run the available test commands:
   reservation transitions
 - `customer-service-local.test.ts` — TEST DB address/default ownership and
   wishlist isolation
+- `admin-catalog-{categories,collections,organization,products,variants}-local.test.ts`
+  — TEST DB admin catalog route handler + service + repository integration
+- `admin-inventory-local.test.ts` — TEST DB inventory ledger integrity and
+  last-unit oversell prevention
+- `inventory-ledger-backfill-local.test.ts` — migration 0005 reason-aware
+  backfill against a temporary table
+- `test-support-factories-local.test.ts` — TEST DB commerce factories, the
+  shared reset helper and its target guard, and the D-11 valid-order
+  predicate against real Postgres
+
+### Test support (TEST DB)
+
+- `tests/support/test-db-cleanup.ts` holds the single foreign-key-ordered
+  table list (`TEST_DB_TABLE_ORDER`) and `resetTestDatabase(sql, options)`.
+  The reset refuses any target other than
+  `127.0.0.1:55433/nomi_numi_shop_test` before writing. Auth tables are
+  reset only with `includeAuth: true`; the default removes factory users
+  (`@nomi-numi.test`) only. The E2E global setup and every `*-local` suite
+  that resets tables use it. **Each schema step appends its new tables to
+  this list in foreign-key order**; `test-support-cleanup.test.ts` fails CI
+  otherwise.
+- Scoped exceptions (a full reset would destroy the state they test):
+  `auth-first-admin-bootstrap-local` deletes only admin users to reach
+  "zero admins"; `catalog-search-local` and `list-query-local` delete only
+  rows with their own slug prefix; `customer-service-local` deletes only its
+  own customers' rows and creates fixtures once; and
+  `inventory-ledger-backfill-local` writes only to a temporary table. A new
+  local suite uses the shared reset unless it is added to this list with a
+  reason (`docs/CRM.md` §8.2).
+- `tests/support/commerce-factories.ts` creates verified customer/admin
+  users, addresses, carts and orders (USD by default, PHP selectable; every
+  payment state, with items and payment events) that satisfy the real
+  constraints. Factory orders have no inventory reservations, ledger
+  movements or guest access capabilities, so payment-webhook flows must go
+  through `CheckoutService`; refunded orders use a placeholder status
+  mapping until refund rules exist.
+- `tests/support/catalog-factories.ts` and `catalog-builders.ts` create
+  catalog data; `tests/support/http.ts` builds same-origin mutation requests.
 
 These path locks are **intentional safety guards** preventing accidental
 mutation of external projects or databases. Local full coverage remains
@@ -224,7 +264,9 @@ Playwright starts the application through `pnpm dev:e2e` on
 listening on port 3101. Local E2E overrides
 `BETTER_AUTH_URL=http://127.0.0.1:3101` and `DATABASE_URL` for the owned
 TEST database (`55433` / `nomi_numi_shop_test`). The guarded global setup
-verifies that identity, clears only commerce/catalog TEST rows, installs
+verifies that identity, clears TEST rows through the shared reset
+(commerce, catalog, customer addresses, wishlists and factory users; not
+other auth rows), installs
 deterministic catalog fixtures, and stocks variants through the inventory
 ledger service. It never mutates DEV.
 

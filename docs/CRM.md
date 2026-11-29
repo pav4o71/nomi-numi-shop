@@ -580,8 +580,15 @@ Agents: `nomi-qa` → `nomi-reviewer`.
 - TEST factories under `tests/support/`: users (customer/admin, verified),
   addresses, carts, orders with items and payment states (PHP and USD).
 - One shared TEST cleanup helper with a single foreign-key-ordered table list,
-  adopted by every `*-local.test.ts` suite; each later schema step appends its
-  tables there.
+  adopted by every `*-local.test.ts` suite that resets tables; each later
+  schema step appends its tables there. Suites whose cleanup is deliberately
+  scoped keep it, because a full reset would destroy the state they test:
+  `auth-first-admin-bootstrap-local` (admin users only),
+  `catalog-search-local` and `list-query-local` (own slug prefix),
+  `customer-service-local` (own customer ids, fixtures created once), and
+  `inventory-ledger-backfill-local` (temporary table only). A new local suite
+  uses the shared reset unless it documents a scoped exception in
+  `docs/TESTING.md`.
 - The coordinator updates the stale suite lists in `docs/TESTING.md` and
   `docs/WORKFLOWS.md` in the same PR (docs lane).
 
