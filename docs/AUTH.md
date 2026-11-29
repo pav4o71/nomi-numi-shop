@@ -17,11 +17,11 @@ live Playwright/Mailpit evidence (local; skipped in portable CI).
 
 Pinned exactly:
 
-- `better-auth@1.7.3`
-- `@better-auth/drizzle-adapter@1.7.3`
+- `better-auth@1.7.7`
+- `@better-auth/drizzle-adapter@1.7.7`
 
 Do not install `@better-auth/cli` as a project dependency. One-time
-schema generation may use `pnpm dlx auth@1.7.3` when needed.
+schema generation may use `pnpm dlx auth@1.7.7` when needed.
 
 ## Schema and migrations
 
@@ -33,7 +33,7 @@ Exported through the single Drizzle entry:
 
 - `src/db/schema/index.ts`
 
-Core tables (Better Auth 1.7.3 generator output):
+Core tables (Better Auth 1.7.3 generator output; the core table definitions are unchanged in 1.7.7):
 
 - `user` (includes Phase 2B `role`)
 - `session`

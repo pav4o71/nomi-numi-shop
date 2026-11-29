@@ -6,8 +6,8 @@ Security is a design requirement from the first implementation phase.
 
 Authentication library:
 
-- Better Auth `1.7.3`
-- `@better-auth/drizzle-adapter` `1.7.3`
+- Better Auth `1.7.7`
+- `@better-auth/drizzle-adapter` `1.7.7`
 
 Phase 2A/2B foundation status:
 

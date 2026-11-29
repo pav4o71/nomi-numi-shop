@@ -141,9 +141,9 @@ export function getAuth(): AuthInstance {
 /** Phase 2A/2B/2C2 constants for tests and documentation alignment. */
 export const authFoundationConstants = {
   packageName: "better-auth",
-  packageVersion: "1.7.3",
+  packageVersion: "1.7.7",
   adapterPackageName: "@better-auth/drizzle-adapter",
-  adapterPackageVersion: "1.7.3",
+  adapterPackageVersion: "1.7.7",
   baseURL: PHASE2A_AUTH_ORIGIN,
   basePath: PHASE2A_AUTH_BASE_PATH,
   emailAndPasswordEnabled: true,

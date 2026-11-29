@@ -13,7 +13,7 @@ Phase 7 customer/account/cart + Phase 8 checkout/order closure
 
 Phase 0 through Phase 3D are complete. The repository includes isolated
 local PostgreSQL, Drizzle ORM, committed migrations, a guarded TEST-only
-rebuild workflow, Better Auth (`better-auth@1.7.3` + matching Drizzle
+rebuild workflow, Better Auth (`better-auth@1.7.7` + matching Drizzle
 adapter), server-owned `customer`/`admin` roles with exact-role
 authorization primitives, the portable PR quality gate with SHA-pinned
 actions and minimal permissions, CodeQL security analysis, Dependabot
