@@ -50,6 +50,21 @@ Run the available test commands:
   `pnpm test:ci`, DB-free
 - `test-support-cleanup.test.ts` derives every table from `@/db/schema` and
   fails if `TEST_DB_TABLE_ORDER` misses a table or violates a foreign key
+- `hmac.test.ts` and `rate-limit-foundation.test.ts` run without a database.
+  They cover:
+  - `NOMI_HASH_SECRET` validation: missing, whitespace, short, placeholder
+    (including the tracked `.env.example` value), weak, and production test
+    values;
+  - namespace separation;
+  - IP normalisation;
+  - the frozen policy table;
+  - the limiter's key, transaction and stop-at-first-exceeded rules.
+
+  Unit tests set a fixed fake secret with `vi.stubEnv`.
+
+- `rate-limit-static.test.ts` fails if `src` outside `src/lib/rate-limit/`
+  imports anything but the `@/lib/rate-limit` index, which keeps the
+  test-only clock and randomness hooks internal
 - `drizzle-migration-contract.test.ts` validates migration journal/file
   alignment, append-only lineage, and absence of workstation-specific
   targets
@@ -87,6 +102,21 @@ Run the available test commands:
 - `test-support-factories-local.test.ts` — TEST DB commerce factories, the
   shared reset helper and its target guard, and the D-11 valid-order
   predicate against real Postgres
+- `rate-limit-local.test.ts` covers the rate-limit buckets on the TEST
+  database (`docs/SECURITY.md` §11.1):
+  - exact counts under parallel hits;
+  - the limit boundary and `Retry-After`;
+  - window rollover and per-scope window binning;
+  - null IP keys skipped, blank or invalid keys refused;
+  - IPv4-mapped and IPv6 /64 bucketing;
+  - stopping at the first exceeded bucket;
+  - bounded cleanup;
+  - HMAC-only keys;
+  - the table's `CHECK` and primary-key constraints;
+  - fail-closed secret handling;
+  - refusal inside a real transaction, and attempts that survive a business
+    rollback;
+  - the production database-clock path through the public API.
 
 ### Test support (TEST DB)
 

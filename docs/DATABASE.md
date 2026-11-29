@@ -129,6 +129,7 @@ Committed migrations:
 - `drizzle/0006_acoustic_valkyrie.sql` (customer, cart, and order foundation)
 - `drizzle/0007_romantic_ender_wiggin.sql` (checkout and payment closure)
 - `drizzle/0008_elite_yellowjacket.sql` (guest order access capabilities)
+- `drizzle/0009_clean_spirit.sql` (rate limit buckets)
 
 Canonical schema modules:
 
@@ -136,6 +137,7 @@ Canonical schema modules:
 - `src/db/schema/catalog.ts` (catalog and inventory ledger tables)
 - `src/db/schema/customer.ts` (customer addresses and wishlists)
 - `src/db/schema/checkout.ts` (carts, orders, reservations, and payment events)
+- `src/db/schema/rate-limit.ts` (`rate_limit_buckets` fixed-window counters; HMAC key hashes only)
 
 Guarded local helper:
 
@@ -366,8 +368,9 @@ Phase 3A implements the foundational catalog subset in
 `src/db/schema/catalog.ts` with migration `0003_phase3a_catalog_schema`.
 Inventory is implemented by migrations `0004`–`0005`; customer, cart,
 order, reservation, and payment persistence is implemented by migrations
-`0006`–`0008`. Promotions, CMS, reviews, and custom-video tables remain
-deferred to their phases.
+`0006`–`0008`. Migration `0009` adds the `rate_limit_buckets` counter table
+(`docs/SECURITY.md` §11.1). Promotions, CMS, reviews, and custom-video
+tables remain deferred to their phases.
 Authoritative catalog contract: `docs/STORE_CATALOG.md`.
 
 ## 11. Core database invariants

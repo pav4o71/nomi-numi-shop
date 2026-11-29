@@ -71,3 +71,6 @@ export {
 } from "./checkout";
 
 export type { OrderItemOptionSnapshot } from "./checkout";
+
+export { rateLimitBuckets } from "./rate-limit";
+export type { NewRateLimitBucket, RateLimitBucket } from "./rate-limit";
