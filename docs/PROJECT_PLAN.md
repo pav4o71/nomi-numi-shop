@@ -534,6 +534,20 @@ Custom-video workflow.
 
 CMS and admin completeness.
 
+### Phase 11B — Admin CRM and procurement
+
+Admin CRM (audit + activity, customer 360, notes, tags, leads, marketing
+consent, first-party attribution, segments + CSV export, dashboard, privacy
+export/erasure) and procurement (suppliers, purchase orders with ledger
+receiving, fulfillment + dropship forwarding). The authoritative contract,
+delivery order, coordination protocol and decision log are in
+`docs/CRM.md`.
+
+Prerequisites delivered first, in the order fixed in `docs/CRM.md` §2:
+shared admin, test-support and rate-limiting foundations; the split port of
+the unmerged promotions/reviews/CMS branch (Phase 9 and Phase 11 scope); an
+order recipient and shipping snapshot; and admin order reads.
+
 ### Phase 12
 
 Security, reliability and production-readiness hardening.
