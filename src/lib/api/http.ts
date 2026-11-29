@@ -101,7 +101,8 @@ function toClientError(response: Response, body: unknown): ClientApiError {
   let message = GENERIC_MESSAGES[kind];
   let issues: unknown;
 
-  if (isRecord(body)) {
+  // 5xx: never surface server text (e.g. "Internal Server Error"); no issues either.
+  if (response.status < 500 && isRecord(body)) {
     if (typeof body.message === "string" && body.message) message = body.message;
     else if (typeof body.error === "string" && body.error) message = body.error;
     if (body.issues !== undefined) issues = body.issues;
@@ -115,9 +116,16 @@ function toClientError(response: Response, body: unknown): ClientApiError {
   return error;
 }
 
+/** A 2xx response whose body was not the expected JSON object. */
+export function malformedResponseError(status: number): ClientApiError {
+  return { ok: false, status, kind: "server", message: GENERIC_MESSAGES.server };
+}
+
 export type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
+  /** Treat a 2xx whose body is not a JSON object as a `server` error. */
+  expectObject?: boolean;
 };
 
 /**
@@ -129,7 +137,7 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<ApiResult<T>> {
-  const { method = "GET", body } = options;
+  const { method = "GET", body, expectObject = false } = options;
   const init: RequestInit = { method };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
@@ -140,5 +148,6 @@ export async function apiRequest<T>(
   const parsed = await readJson(response);
 
   if (!response.ok) return toClientError(response, parsed);
+  if (expectObject && !isRecord(parsed)) return malformedResponseError(response.status);
   return { ok: true, data: parsed as T };
 }

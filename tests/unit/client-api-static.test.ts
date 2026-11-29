@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const dir = path.resolve(__dirname, "../../src/lib/api");
-const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
-
-const FORBIDDEN =
-  /^(?:@\/cart\/(?:service|repository|db|public)|@\/checkout(?:\/|$)|@\/customer(?:\/|$)|@\/db(?:\/|$)|@\/auth(?:\/|$)|next\/headers)/;
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const apiDir = path.join(root, "src/lib/api");
+const clientFile = path.join(root, "src/cart/client.tsx");
+const apiFiles = readdirSync(apiDir, { recursive: true, encoding: "utf8" })
+  .filter((f) => /\.tsx?$/.test(f))
+  .map((f) => path.join(apiDir, f));
 
 /** Returns module specifiers of all non-type-only import/export-from statements. */
 function runtimeSpecifiers(source: string): string[] {
@@ -24,33 +26,53 @@ function runtimeSpecifiers(source: string): string[] {
   return out;
 }
 
-describe("src/lib/api static checks", () => {
+const apiAllowed = (s: string) => /^\.\/[\w./-]+$/.test(s);
+const clientAllowed = (s: string) =>
+  ["react", "zustand", "swr", "@/lib/api"].includes(s) || s.startsWith("@/lib/api/");
+
+describe("client API static checks (runtime-import allowlist)", () => {
   it("has files to check", () => {
-    expect(files).toEqual(
+    const names = apiFiles.map((f) => path.basename(f));
+    expect(names).toEqual(
       expect.arrayContaining(["http.ts", "cart-api.ts", "checkout-api.ts", "account-api.ts"]),
     );
   });
 
-  it.each(files)("%s has no runtime import from server modules", (file) => {
-    const source = readFileSync(path.join(dir, file), "utf8");
-    const bad = runtimeSpecifiers(source).filter((s) => FORBIDDEN.test(s));
+  it.each(apiFiles.map((f) => [path.relative(root, f), f]))(
+    "%s only has relative runtime imports",
+    (_name, file) => {
+      const bad = runtimeSpecifiers(readFileSync(file, "utf8")).filter((s) => !apiAllowed(s));
+      expect(bad).toEqual([]);
+    },
+  );
+
+  it("src/cart/client.tsx only imports react, zustand, swr and @/lib/api at runtime", () => {
+    const bad = runtimeSpecifiers(readFileSync(clientFile, "utf8")).filter(
+      (s) => !clientAllowed(s),
+    );
     expect(bad).toEqual([]);
   });
 
-  it("detector flags value imports (self-check)", () => {
+  it("detector and allowlists (self-check)", () => {
     expect(runtimeSpecifiers(`import { toPublicOrder } from "@/checkout/public";`)).toEqual([
       "@/checkout/public",
     ]);
     expect(runtimeSpecifiers(`import type { PublicCart } from "@/cart/public";`)).toEqual([]);
     expect(runtimeSpecifiers(`import { type A } from "@/db/schema";`)).toEqual(["@/db/schema"]);
+    for (const bad of ["../x", "server-only", "node:fs", "@/lib/http", "@/db/schema"]) {
+      expect(apiAllowed(bad)).toBe(false);
+      expect(clientAllowed(bad)).toBe(false);
+    }
+    expect(apiAllowed("./http")).toBe(true);
+    expect(clientAllowed("@/lib/api/cart-api")).toBe(true);
   });
 
   it("exports no promo or coupon function", async () => {
     const mod = await import("@/lib/api");
     const bad = Object.keys(mod).filter((k) => /promo|coupon|discount/i.test(k));
     expect(bad).toEqual([]);
-    for (const file of files) {
-      expect(readFileSync(path.join(dir, file), "utf8")).not.toMatch(/promo|coupon/i);
+    for (const file of apiFiles) {
+      expect(readFileSync(file, "utf8")).not.toMatch(/promo|coupon/i);
     }
   });
 });

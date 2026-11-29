@@ -173,6 +173,25 @@ describe("error mapping", () => {
     expect(r.ok === false && r.message).not.toContain("<html>");
   });
 
+  it("5xx never passes server text through", async () => {
+    fetchMock.mockResolvedValue(json({ error: "Internal Server Error", details: { x: 1 } }, 500));
+    const r = await addCartItem("v1", 1);
+    expect(r).toMatchObject({ ok: false, status: 500, kind: "server" });
+    expect(r.ok === false && r.message).not.toContain("Internal Server Error");
+    expect(r.ok === false && "issues" in r).toBe(false);
+  });
+
+  it("2xx with an empty or non-JSON body", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    await expect(fetchCart()).rejects.toThrow();
+    for (const body of [null, "<html></html>", "[]"]) {
+      fetchMock.mockResolvedValueOnce(new Response(body, { status: 200 }));
+      expect(await addCartItem("v1", 1)).toMatchObject({ ok: false, status: 200, kind: "server" });
+    }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    expect(await removeCartItem("i")).toMatchObject({ ok: false, kind: "server" });
+  });
+
   it("429 with Retry-After", async () => {
     fetchMock.mockResolvedValue(
       json({ code: "RATE_LIMITED", message: "Slow down", issues: [] }, 429, {
