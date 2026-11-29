@@ -665,30 +665,46 @@ describe("CRM F3 rate-limit foundation against TEST database", () => {
   describe("production clock path (no injected clock)", () => {
     it("uses the database clock for window and expiry", async () => {
       const email = "clock@nomi-numi.test";
-      const read = () =>
-        sql<{ hits: number; in_window: boolean; span_seconds: number }[]>`
+      // Timestamps stay as text and are compared in SQL: no JS date parsing.
+      const dbNow = async () => (await sql<{ t: string }[]>`SELECT now()::text AS t`)[0]!.t;
+      const read = (t0: string, t1: string) =>
+        sql<
+          {
+            hits: number;
+            starts_before_t1: boolean;
+            ends_after_t0: boolean;
+            span_seconds: number;
+          }[]
+        >`
           SELECT hits,
-                 (window_start <= now() AND now() < expires_at) AS in_window,
+                 (window_start <= ${t1}::timestamptz) AS starts_before_t1,
+                 (expires_at > ${t0}::timestamptz) AS ends_after_t0,
                  extract(epoch from (expires_at - window_start))::int AS span_seconds
           FROM rate_limit_buckets ORDER BY window_start
         `;
 
+      const t0 = await dbNow();
       await expect(
         enforceRateLimits(db, [{ scope: "contact_email", key: email }]),
       ).resolves.toEqual({ checked: 1, skipped: 0 });
-      let rows = await read();
+      let rows = await read(t0, await dbNow());
       expect(rows).toHaveLength(1);
       expect(rows[0]?.hits).toBe(1);
 
       await enforceRateLimits(db, [{ scope: "contact_email", key: email }]);
-      rows = await read();
+      const t1 = await dbNow();
+      rows = await read(t0, t1);
       // A call may land in the next window; the hit total is 2 either way.
       expect(rows.reduce((sum, r) => sum + r.hits, 0)).toBe(2);
       if (rows.length === 1) expect(rows[0]?.hits).toBe(2);
 
-      // The call just made landed in the latest bucket, which must contain now().
-      expect(rows[rows.length - 1]?.in_window).toBe(true);
-      for (const row of rows) expect(row.span_seconds).toBe(3600);
+      // Every bucket was started no later than t1 and expires after t0, so it
+      // covered the database clock during the calls even across an hour turn.
+      for (const row of rows) {
+        expect(row.starts_before_t1).toBe(true);
+        expect(row.ends_after_t0).toBe(true);
+        expect(row.span_seconds).toBe(3600);
+      }
     });
 
     it("throws RATE_LIMITED with a bounded retryAfterSeconds over the limit", async () => {

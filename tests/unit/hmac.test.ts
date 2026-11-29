@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -113,7 +114,7 @@ describe("stronger secret validation", () => {
   it("rejects low-variety secrets but accepts a random hex secret", () => {
     expect(() => parseHashSecret("a".repeat(32))).toThrow("NOMI_HASH_SECRET is too weak");
     expect(() => parseHashSecret("abababababababababababababababab")).toThrow(/too weak/);
-    expect(() => parseHashSecret("9f86d081884c7d659a2feaa0c55ad015")).not.toThrow();
+    expect(() => parseHashSecret(randomBytes(24).toString("hex"))).not.toThrow();
   });
 
   it("accepts stubs outside production and rejects them in production", () => {
@@ -137,7 +138,7 @@ describe("stronger secret validation", () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(() => assertHashSecretConfigured()).toThrow(/test value in production/);
     expect(() => hmacHex("ns_a", "v")).toThrow(/test value in production/);
-    vi.stubEnv("NOMI_HASH_SECRET", "9f86d081884c7d659a2feaa0c55ad015");
+    vi.stubEnv("NOMI_HASH_SECRET", randomBytes(24).toString("hex"));
     expect(() => assertHashSecretConfigured()).not.toThrow();
     vi.unstubAllEnvs();
   });

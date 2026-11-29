@@ -257,11 +257,15 @@ Rate limiting uses a Postgres fixed-window counter. Redis is a
   - shorter than 32 characters
   - a placeholder
   - made of fewer than 10 distinct characters
-  - in production, one of the committed test or stub values
+  - in production, a value containing a committed test-value marker
+    (`not-for-production`, `local-e2e-`, `-fake-`)
 
-  The limiter checks the secret before anything else, so it fails closed and
-  never falls back to a default. Rotating the secret resets every bucket and,
-  from CRM-C on, breaks consent lookups.
+  The production check is a denylist, so every new committed stub value must
+  carry one of those markers. It keys on `NODE_ENV`, which Next.js fixes at
+  build time, so production builds always enforce it. The limiter checks the
+  secret before anything else, so it fails closed and never falls back to a
+  default. Rotating the secret resets every bucket and, from CRM-C on, breaks
+  consent lookups.
 
 - **Unknown client IP.** Until `docs/CRM.md` O-9 decides the trusted-proxy
   client-IP source, an IP check with an explicit `null` key is skipped.
@@ -279,7 +283,9 @@ Rate limiting uses a Postgres fixed-window counter. Redis is a
   forbids importing the internals from the rest of `src`.
 - **Response.** Over the limit, the request gets `RATE_LIMITED` (HTTP 429)
   with `Retry-After` set to the seconds left in the window. The message is
-  generic and never echoes the key or the limit.
+  generic and never echoes the key or the limit. `Retry-After` covers only
+  the first exceeded bucket. A later bucket that is also over its limit can
+  still reject the retry.
 - **Cleanup.** About 1% of calls delete up to 500 expired rows, using
   `rate_limit_buckets_expires_idx`. A cleanup failure is logged with a fixed
   message and never changes the limiter's result.
@@ -301,6 +307,21 @@ capture-form IP default, so a shopper is never IP-limited below their own
 session budget.
 
 **Consumer requirements.** Each step that adopts the limiter must meet these:
+
+- **No limiter inside a transaction (S1-7 entry criterion).** The runtime
+  guard cannot see `getRuntimeDb()` acquired inside a `.transaction(`
+  callback, which would deadlock the single-connection pool (D-06). S1-7
+  adds either a static test that fails on that pattern in `src`, or one
+  route-level helper that calls the limiter before any service code runs.
+- **Client IP (the step that decides O-9).**
+  - Parse proxy formats (`[v6]:port`, `v4:port`, comma-separated
+    `X-Forwarded-For`) before calling the limiter. An unparsed value throws
+    and refuses the request.
+  - Stop treating a missing IP as `null`. `headers.get()` returns `null`
+    for a missing header, which would silently skip the IP bucket. Either
+    throw or use a shared "unknown IP" bucket.
+  - NAT64 (`64:ff9b::/96`) and Teredo clients share one /64 bucket. That
+    over-limits them but never lets anyone bypass the limit.
 
 - **Global bucket.** Every public endpoint also checks `public_global`.
   Until O-9 is decided, IP buckets are skipped, so an endpoint whose only

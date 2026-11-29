@@ -102,11 +102,21 @@ Run the available test commands:
 - `test-support-factories-local.test.ts` — TEST DB commerce factories, the
   shared reset helper and its target guard, and the D-11 valid-order
   predicate against real Postgres
-- `rate-limit-local.test.ts` — TEST DB rate-limit buckets: exact counts
-  under parallel hits, limit boundary and `Retry-After`, window rollover,
-  skipped IP buckets, bounded cleanup, HMAC-only keys, the table's `CHECK`
-  constraints, fail-closed secret handling, and attempts that survive a
-  business rollback (`docs/SECURITY.md` §11.1)
+- `rate-limit-local.test.ts` covers the rate-limit buckets on the TEST
+  database (`docs/SECURITY.md` §11.1):
+  - exact counts under parallel hits;
+  - the limit boundary and `Retry-After`;
+  - window rollover and per-scope window binning;
+  - null IP keys skipped, blank or invalid keys refused;
+  - IPv4-mapped and IPv6 /64 bucketing;
+  - stopping at the first exceeded bucket;
+  - bounded cleanup;
+  - HMAC-only keys;
+  - the table's `CHECK` and primary-key constraints;
+  - fail-closed secret handling;
+  - refusal inside a real transaction, and attempts that survive a business
+    rollback;
+  - the production database-clock path through the public API.
 
 ### Test support (TEST DB)
 
