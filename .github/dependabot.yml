@@ -9,10 +9,26 @@ updates:
     open-pull-requests-limit: 10
 
     groups:
+      # Better Auth and its adapter are pinned to one exact version by
+      # tests/unit/auth-foundation.test.ts and recorded in docs/AUTH.md,
+      # docs/SECURITY.md and README.md. Keep them out of the generic group
+      # and bump both together in a dedicated pull request.
+      better-auth:
+        applies-to: "version-updates"
+        patterns:
+          - "better-auth"
+          - "@better-auth/*"
+        update-types:
+          - "minor"
+          - "patch"
+
       production-dependencies:
         applies-to: "version-updates"
         patterns:
           - "*"
+        exclude-patterns:
+          - "better-auth"
+          - "@better-auth/*"
         dependency-type: "production"
         update-types:
           - "minor"
